@@ -12,6 +12,7 @@
          own network over plain http (e.g. Ollama at http://192.168.1.20:11434/v1). -->
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="ConvoScribe"
         android:supportsRtl="true"
         android:theme="@style/Theme.ConvoScribe"

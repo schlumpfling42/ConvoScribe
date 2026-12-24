@@ -59,6 +59,51 @@ Face and GitHub). After that, transcription works in airplane mode.
 4. Copy it to your phone and open it. Android will ask you to allow installing
    apps from that source.
 
+## Install through Google Play (internal testing)
+
+Use this when your phone blocks APK installs, for example with Advanced
+Protection turned on. Only testers you invite can see the app.
+
+**One-time setup**
+
+1. **Create your signing key** on your PC: `.\tools\create-upload-key.ps1`.
+   It asks you to choose a password, and creates `convoscribe-upload.jks` in
+   your user folder. Back up that file and its password, and never commit them.
+2. **Add two GitHub secrets:** repo → Settings → Secrets and variables →
+   Actions → New repository secret:
+   - `CONVOSCRIBE_KEYSTORE_BASE64`: the content of `convoscribe-upload.jks.base64.txt`
+   - `CONVOSCRIBE_STORE_PASSWORD`: your key password
+
+   Then delete the `.base64.txt` file.
+3. **Run the build** (Actions → Build APK → Run workflow). The run now also
+   produces **ConvoScribe-play-bundle**, which contains `app-release.aab`.
+4. **Create a Google Play developer account** at
+   https://play.google.com/console. This costs $25 once and includes identity
+   verification.
+5. In Play Console, choose **Create app**: name it ConvoScribe, select App and
+   Free, then accept the declarations.
+6. **Testing → Internal testing**: create an email list of testers with your own
+   Google account, then **Create new release** and upload `app-release.aab`.
+   Accept *Play App Signing* when asked: Google keeps the final signing key and
+   your key only proves uploads come from you.
+7. Fill in what the console marks as required under **App content**. Answers
+   for this app:
+   - Privacy policy URL: `https://github.com/schlumpfling42/ConvoScribe/blob/main/PRIVACY.md`
+   - Ads: none. Target audience: 18+. Data safety: no data collected or
+     shared by the app itself, but mention that transcript text goes to a
+     server *you* configure if you enable AI summaries.
+   - Foreground service (microphone): "Records a conversation the user started,
+     with a visible notification and a Stop button."
+8. Roll out the release, open the tester **opt-in link** on your phone, accept,
+   and install ConvoScribe from the Play Store.
+
+**Updates:** push a change. The build numbers each run higher automatically, so
+download the new `app-release.aab` and upload it as a new internal-testing
+release. The 512×512 store icon is in `store/icon-512.png`.
+
+The app ID on Play is `io.github.schlumpfling42.convoscribe`. It can't be
+changed after the first upload.
+
 ## Or build it locally
 
 Open the folder in Android Studio and press Run, or from a terminal:

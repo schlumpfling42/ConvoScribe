@@ -8,5 +8,10 @@ local.properties
 captures/
 .kotlin/
 
+# Signing keys must never be committed
+*.jks
+*.keystore
+*.base64.txt
+
 # Downloaded automatically by app/build.gradle.kts (58 MB, too big for GitHub's web uploader)
 app/libs/*.aar

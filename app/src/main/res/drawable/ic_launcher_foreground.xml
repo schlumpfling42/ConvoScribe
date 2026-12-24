@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Microphone with speech lines, drawn inside the 66dp safe zone of a 108dp adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- mic capsule -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46,32a8,8 0,0 1,16 0v20a8,8 0,0 1,-16 0z" />
+    <!-- mic holder arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M38,50a16,16 0,0 0,32 0" />
+    <!-- stand -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M54,66v8M46,76h16" />
+    <!-- transcript lines -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#9EC5FF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M74,38h8M74,46h6M26,38h8M28,46h6" />
+</vector>

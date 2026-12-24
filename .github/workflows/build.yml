@@ -29,3 +29,27 @@ jobs:
           name: ConvoScribe-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # Signed bundle for Google Play. Runs once the two signing secrets exist
+      # (see tools/create-upload-key.ps1 and the Readme).
+      - name: Build signed release bundle for Google Play
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CONVOSCRIBE_KEYSTORE_BASE64 }}
+          CONVOSCRIBE_STORE_PASSWORD: ${{ secrets.CONVOSCRIBE_STORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$CONVOSCRIBE_STORE_PASSWORD" ]; then
+            echo "::notice::Signing secrets not set yet, so no Play bundle was built. See the Readme."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          export CONVOSCRIBE_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          ./gradlew bundleRelease --no-daemon
+          rm -f "$RUNNER_TEMP/upload.jks"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: ConvoScribe-play-bundle
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: ignore

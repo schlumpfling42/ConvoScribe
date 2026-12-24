@@ -48,20 +48,41 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.convoscribe"
+        // The ID Google Play knows the app by. It can never change after the
+        // first upload to Play.
+        applicationId = "io.github.schlumpfling42.convoscribe"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // Play needs a higher versionCode on every upload: CI uses the run number.
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 1
+        versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
 
         // Modern phones are all 64-bit ARM; shipping only this keeps the APK
         // around 40 MB instead of ~150 MB. Add "x86_64" to test on an emulator.
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
+    // Upload key for Google Play, supplied through environment variables (in CI:
+    // GitHub secrets). Without them, the release bundle is built unsigned.
+    val keystorePath = System.getenv("CONVOSCRIBE_KEYSTORE")
+    signingConfigs {
+        if (keystorePath != null && file(keystorePath).isFile) {
+            create("upload") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("CONVOSCRIBE_STORE_PASSWORD")
+                keyAlias = System.getenv("CONVOSCRIBE_KEY_ALIAS") ?: "upload"
+                keyPassword = System.getenv("CONVOSCRIBE_KEY_PASSWORD")
+                    ?: System.getenv("CONVOSCRIBE_STORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // Shrinking stays off: sherpa-onnx's native code looks up its Kotlin
+            // config classes by name, and R8 would rename them.
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("upload")
         }
     }
 
