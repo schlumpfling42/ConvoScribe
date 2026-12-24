@@ -39,7 +39,7 @@ Face and GitHub). After that, transcription works in airplane mode.
 - Roughly 1–3 minutes of processing per 10 minutes of speech on a mid-range
   phone. This is an estimate and hasn't been measured.
 - Recordings are raw `.pcm` files (~115 MB per hour) in the app's own storage,
-  `Android/data/com.example.convoscribe/files/recordings/`. Uninstalling deletes
+  `Android/data/net.rka.android/files/recordings/`. Uninstalling deletes
   them.
 - 64-bit ARM phones only (practically every phone since ~2017).
 
@@ -101,7 +101,7 @@ Protection turned on. Only testers you invite can see the app.
 download the new `app-release.aab` and upload it as a new internal-testing
 release. The 512×512 store icon is in `store/icon-512.png`.
 
-The app ID on Play is `io.github.schlumpfling42.convoscribe`. It can't be
+The app ID on Play is `net.rka.android`. It can't be
 changed after the first upload.
 
 ## Or build it locally

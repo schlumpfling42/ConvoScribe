@@ -50,7 +50,7 @@ android {
     defaultConfig {
         // The ID Google Play knows the app by. It can never change after the
         // first upload to Play.
-        applicationId = "io.github.schlumpfling42.convoscribe"
+        applicationId = "net.rka.android"   // must match the app in Play Console
         minSdk = 26
         targetSdk = 36
         // Play needs a higher versionCode on every upload: CI uses the run number.
