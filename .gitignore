@@ -1,0 +1,12 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+
+# Downloaded automatically by app/build.gradle.kts (58 MB, too big for GitHub's web uploader)
+app/libs/*.aar

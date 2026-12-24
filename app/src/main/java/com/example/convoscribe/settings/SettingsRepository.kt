@@ -1,0 +1,44 @@
+package com.example.convoscribe.settings
+
+import android.content.Context
+import androidx.core.content.edit
+import com.example.convoscribe.summary.OpenAiCompatEngine
+
+/**
+ * AI server settings. Everything is blank by default, so nothing leaves the
+ * phone until the user enters a server: summaries are then made offline.
+ */
+class SettingsRepository(context: Context) {
+
+    private val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    var baseUrl: String
+        get() = prefs.getString(KEY_URL, "").orEmpty()
+        set(v) = prefs.edit { putString(KEY_URL, v.trim().trimEnd('/')) }
+
+    var model: String
+        get() = prefs.getString(KEY_MODEL, "").orEmpty()
+        set(v) = prefs.edit { putString(KEY_MODEL, v.trim()) }
+
+    var apiKey: String?
+        get() = prefs.getString(KEY_API_KEY, null)?.let(SecretBox::decrypt)
+        set(v) {
+            val key = v?.trim().orEmpty()
+            prefs.edit {
+                if (key.isEmpty()) remove(KEY_API_KEY) else putString(KEY_API_KEY, SecretBox.encrypt(key))
+            }
+        }
+
+    val isRemoteConfigured: Boolean
+        get() = baseUrl.isNotBlank() && model.isNotBlank()
+
+    /** The AI summarizer, or null when no server is configured. */
+    fun remoteEngine(): OpenAiCompatEngine? =
+        if (isRemoteConfigured) OpenAiCompatEngine(baseUrl, apiKey, model) else null
+
+    private companion object {
+        const val KEY_URL = "base_url"
+        const val KEY_MODEL = "model"
+        const val KEY_API_KEY = "api_key_enc"
+    }
+}

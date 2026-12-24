@@ -1,0 +1,96 @@
+import java.net.URI
+import java.security.MessageDigest
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// ---------------------------------------------------------------------------
+// sherpa-onnx (offline speech recognition). The official prebuilt AAR from
+// https://github.com/k2-fsa/sherpa-onnx/releases is 58 MB, too big for
+// GitHub's web uploader, so the build downloads it once and checks its hash.
+// ---------------------------------------------------------------------------
+val sherpaVersion = "2.0.4"
+val sherpaSha256 = "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc"
+val sherpaAar = file("libs/sherpa-onnx-$sherpaVersion.aar")
+
+fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").let { md ->
+    f.inputStream().use { input ->
+        val buf = ByteArray(1 shl 16)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            md.update(buf, 0, n)
+        }
+    }
+    md.digest().joinToString("") { "%02x".format(it) }
+}
+
+if (!sherpaAar.isFile || sha256(sherpaAar) != sherpaSha256) {
+    val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-$sherpaVersion.aar"
+    logger.lifecycle("Downloading $url")
+    sherpaAar.parentFile.mkdirs()
+    val part = File(sherpaAar.path + ".part")
+    URI(url).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+    val actual = sha256(part)
+    if (actual != sherpaSha256) {
+        part.delete()
+        throw GradleException("sherpa-onnx AAR checksum mismatch: expected $sherpaSha256, got $actual")
+    }
+    sherpaAar.delete()
+    part.renameTo(sherpaAar)
+}
+
+android {
+    namespace = "com.example.convoscribe"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.example.convoscribe"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+
+        // Modern phones are all 64-bit ARM; shipping only this keeps the APK
+        // around 40 MB instead of ~150 MB. Add "x86_64" to test on an emulator.
+        ndk { abiFilters += listOf("arm64-v8a") }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging = false }
+    }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+
+dependencies {
+    implementation(files(sherpaAar))
+
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+}
