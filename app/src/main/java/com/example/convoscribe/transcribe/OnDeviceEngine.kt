@@ -27,6 +27,8 @@ class OnDeviceEngine(
     private val context: Context,
     private val model: SpeechModel,
     private val sensitivity: DetectorSensitivity = DetectorSensitivity.DEFAULT,
+    private val noiseKind: NoiseFilterKind = NoiseFilterKind.DEFAULT,
+    private val sound: SoundOptions = SoundOptions(),
 ) : TranscriptionEngine {
 
     /** Recorded with each transcript so results can say which model made them. */
@@ -69,7 +71,8 @@ class OnDeviceEngine(
                     decodingMethod = "greedy_search",
                 )
             )
-            val vad = Vad(
+            // Everything: no detector at all; the audio is cut into fixed pieces instead.
+            val vad = if (sensitivity.usesDetector) Vad(
                 config = VadModelConfig(
                     sileroVadModelConfig = SileroVadModelConfig(
                         model = ModelManager.vadFile(context).path,
@@ -82,32 +85,54 @@ class OnDeviceEngine(
                     sampleRate = SAMPLE_RATE,
                     numThreads = 1,
                 )
-            )
+            ) else null
 
-            val filter = NoiseFilter.create(context, SAMPLE_RATE) // null if it can't load: transcribe unfiltered
+            // Null if it can't load (transcribe unfiltered), or if the recording was already filtered live.
+            val filter = if (NoiseFilter.isPreFiltered(pcmFile)) null else NoiseFilter.create(context, SAMPLE_RATE, noiseKind)
             try {
                 val chain = SpeechChain(SAMPLE_RATE, maxGain = MAX_GAIN) // one per run; the stored file is never modified
+                val extras = SoundExtras(SAMPLE_RATE, sound) // optional filters from Settings
                 val lines = mutableListOf<String>()
                 val total = Pcm.sampleCount(pcmFile).coerceAtLeast(1)
                 var fed = 0L
                 var lastPct = -1
 
+                fun addLine(start: Long, samples: FloatArray) {
+                    val text = decode(recognizer, samples)
+                    if (text.isNotEmpty()) lines += "[${Pcm.formatTime(start, SAMPLE_RATE)}] $text"
+                }
+
+                // Without the detector: fixed pieces of PIECE_SAMPLES, timed from the start of the file.
+                val piece = FloatArray(PIECE_SAMPLES)
+                var pieceLen = 0
+                var pieceStart = 0L
+                fun flushPiece() {
+                    if (pieceLen >= MIN_PIECE_SAMPLES) addLine(pieceStart, piece.copyOf(pieceLen))
+                    pieceStart += pieceLen
+                    pieceLen = 0
+                }
+
                 fun drain() {
+                    if (vad == null) return
                     while (!vad.empty()) {
                         val segment = vad.front()
                         vad.pop()
-                        val text = decode(recognizer, segment.samples)
-                        if (text.isNotEmpty()) {
-                            lines += "[${Pcm.formatTime(segment.start, SAMPLE_RATE)}] $text"
-                        }
+                        addLine(segment.start.toLong(), segment.samples)
                     }
                 }
 
                 // The filter returns audio in its own block sizes; the VAD wants exact windows.
                 val windows = Rechunker(VAD_WINDOW)
                 fun feed(samples: FloatArray) = windows.push(samples) { w ->
-                    vad.acceptWaveform(chain.process(w))
-                    drain()
+                    val x = chain.process(extras.process(w))
+                    if (vad != null) {
+                        vad.acceptWaveform(x)
+                        drain()
+                    } else {
+                        x.copyInto(piece, pieceLen)
+                        pieceLen += x.size
+                        if (pieceLen + VAD_WINDOW > PIECE_SAMPLES) flushPiece()
+                    }
                 }
 
                 onProgress("Transcribing… 0%")
@@ -122,12 +147,13 @@ class OnDeviceEngine(
                     }
                 }
                 filter?.flush()?.let(::feed)
-                vad.flush()
+                vad?.flush()
                 drain()
+                if (vad == null) flushPiece()
                 lines.joinToString("\n")
             } finally {
                 filter?.release()
-                vad.release()
+                vad?.release()
                 recognizer.release()
             }
         }
@@ -148,6 +174,8 @@ class OnDeviceEngine(
 
     companion object {
         private const val SAMPLE_RATE = 16_000
+        private const val PIECE_SAMPLES = SAMPLE_RATE * 20 // Everything mode: 20 s pieces, under Whisper's 30 s limit
+        private const val MIN_PIECE_SAMPLES = SAMPLE_RATE / 5 // a last piece under 0.2 s is skipped
         private const val VAD_WINDOW = 512 // samples; required by Silero VAD at 16 kHz
         private val THREADS = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
 

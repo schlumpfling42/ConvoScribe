@@ -1,6 +1,7 @@
 package com.example.convoscribe.ui.detail
 
 import android.app.Application
+import com.example.convoscribe.transcribe.SoundOptions
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -61,7 +62,10 @@ class DetailViewModel(app: Application, private val id: Long) : AndroidViewModel
         if (playerChecked || c.status == Status.RECORDING) return
         playerChecked = true
         val file = File(c.audioPath).let { if (it.isAbsolute) it else File(getApplication<Application>().filesDir, c.audioPath) }
-        val p = withContext(Dispatchers.IO) { PcmPlayer(file).takeIf { it.available } }
+        val p = withContext(Dispatchers.IO) {
+            val sound = runCatching { SettingsRepository(getApplication()).soundOptions }.getOrDefault(SoundOptions())
+            PcmPlayer(file, sound).takeIf { it.available }
+        }
         if (released) p?.release() else _player.value = p
     }
 

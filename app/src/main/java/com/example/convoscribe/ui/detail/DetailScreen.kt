@@ -386,7 +386,11 @@ private fun TranscriptTab(c: Conversation, player: PcmPlayer?) {
         transcriptItems(parseTranscript(c.transcript.orEmpty()), c.bookmarksMs)
     }
     if (items.isEmpty()) {
-        Centered(c.summarySource ?: "No transcript yet")
+        // No words recognized: the recording can still be played back, to hear what the mic caught.
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) { Centered(c.summarySource ?: "No transcript yet") }
+            if (player != null) PlayerBar(player)
+        }
         return
     }
     val lines = remember(items) { items.filterIsInstance<TranscriptItem.Line>().map { it.line } }

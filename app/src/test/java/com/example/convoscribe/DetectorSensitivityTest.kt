@@ -20,6 +20,12 @@ class DetectorSensitivityTest {
         assertEquals(0f, DetectorSensitivity.entries.last().threshold)
     }
 
+    @Test fun detectorThresholdsAreOnesTheLibraryAccepts() {
+        DetectorSensitivity.entries.filter { it.usesDetector }
+            .forEach { assertTrue(it.label, it.threshold >= DetectorSensitivity.MIN_DETECTOR_THRESHOLD) }
+        assertTrue(!DetectorSensitivity.EVERYTHING.usesDetector)
+    }
+
     @Test fun idsAreUnique() {
         assertEquals(DetectorSensitivity.entries.size, DetectorSensitivity.entries.map { it.id }.toSet().size)
     }

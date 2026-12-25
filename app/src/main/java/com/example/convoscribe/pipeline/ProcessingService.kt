@@ -316,7 +316,9 @@ class ProcessingService : Service() {
         repo.update(queued.copy(status = Status.TRANSCRIBING, progress = 0, phaseLabel = null, error = null))
         notify(queued.id, "Preparing…")
 
-        val engine = OnDeviceEngine(applicationContext, model, settings.detectorSensitivity) // downloads the model first if needed
+        val engine = OnDeviceEngine(
+            applicationContext, model, settings.detectorSensitivity, settings.noiseFilterKind, settings.soundOptions,
+        ) // downloads the model first if needed
         _activeModel.value = model
         val text = try {
             withProgress(queued.id) { report ->

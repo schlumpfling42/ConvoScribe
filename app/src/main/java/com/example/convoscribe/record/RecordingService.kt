@@ -37,6 +37,8 @@ import com.example.convoscribe.settings.SettingsRepository
 import com.example.convoscribe.transcribe.Agc
 import com.example.convoscribe.transcribe.HighPass
 import com.example.convoscribe.transcribe.SpeechChain
+import com.example.convoscribe.transcribe.NoiseFilter
+import com.example.convoscribe.transcribe.NoiseFilterKind
 import com.example.convoscribe.transcribe.pcm16
 import com.example.convoscribe.transcribe.Pcm
 import com.example.convoscribe.transcribe.rmsDbfs
@@ -257,9 +259,14 @@ class RecordingService : Service() {
             .apply { acquire(6 * 60 * 60 * 1000L) } // safety cap: 6 hours
 
         val now = System.currentTimeMillis()
+        // Live noise filter: the saved file is already clean, and its name tells transcription so.
+        val settings = SettingsRepository(this)
+        val liveFilter = if (runCatching { settings.liveNoiseFilter }.getOrDefault(true))
+            NoiseFilter.create(this, SAMPLE_RATE, runCatching { settings.noiseFilterKind }.getOrDefault(NoiseFilterKind.DEFAULT)) else null
         val file = File(
             recordingsDir(this),
-            "rec_${SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date(now))}.pcm"
+            "rec_${SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date(now))}" +
+                (if (liveFilter != null) NoiseFilter.CLEAN_SUFFIX else ".pcm")
         )
 
         scope.launch {
@@ -280,6 +287,7 @@ class RecordingService : Service() {
             }
 
             val recorder = openRecorder() ?: run {
+                liveFilter?.release()
                 fail("Could not open the microphone (is another app using it?).", id)
                 return@launch
             }
@@ -290,7 +298,7 @@ class RecordingService : Service() {
             worker = Thread({
                 // A stalled read would drop audio; the recorder thread gets the audio priority.
                 Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-                recordLoop(recorder, file, id)
+                recordLoop(recorder, file, id, liveFilter)
             }, "recorder").also { it.start() }
         }
     }
@@ -299,14 +307,17 @@ class RecordingService : Service() {
     private fun openRecorder(): AudioRecord? {
         val chosen = runCatching { SettingsRepository(this).micMode }.getOrDefault(MicMode.DEFAULT)
         val rawOk = runCatching { MicMode.rawSupported(this) }.getOrDefault(false)
-        for (source in MicMode.sourcesToTry(chosen)) {
+        val twoMics = runCatching { SettingsRepository(this).twoMics }.getOrDefault(false)
+        val channelMasks = if (twoMics) intArrayOf(AudioFormat.CHANNEL_IN_STEREO, AudioFormat.CHANNEL_IN_MONO)
+            else intArrayOf(AudioFormat.CHANNEL_IN_MONO)
+        for (source in MicMode.sourcesToTry(chosen)) for (channels in channelMasks) {
             // Full precision first, so faint sound isn't rounded away before the boost; 16-bit if refused.
             for (encoding in intArrayOf(AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_16BIT)) {
-                val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, encoding)
+                val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, channels, encoding)
                 if (minBuf <= 0) continue
                 val recorder = try {
                     AudioRecord(
-                        source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, encoding,
+                        source, SAMPLE_RATE, channels, encoding,
                         maxOf(minBuf * 4, SAMPLE_RATE * 4)
                     )
                 } catch (e: Exception) {
@@ -318,7 +329,7 @@ class RecordingService : Service() {
                     Log.w(TAG, "Mic source $source (format $encoding) did not start")
                     continue
                 }
-                Log.i(TAG, "Recording with mic source $source, format $encoding (chosen ${chosen.id}, unprocessed supported: $rawOk)")
+                Log.i(TAG, "Recording with mic source $source, ${recorder.channelCount} mic(s), format $encoding (chosen ${chosen.id}, unprocessed supported: $rawOk)")
                 disablePhoneProcessing(recorder.audioSessionId)
                 return recorder
             }
@@ -340,15 +351,16 @@ class RecordingService : Service() {
     }
 
     /** Runs on the "recorder" thread: reads the mic, writes audio unless paused, feeds the level meter. */
-    private fun recordLoop(recorder: AudioRecord, file: File, id: Long) {
+    private fun recordLoop(recorder: AudioRecord, file: File, id: Long, filter: NoiseFilter?) {
         var error: String? = null
         var errorCause: Throwable? = null
         try {
             recorder.startRecording()
             val isFloat = recorder.audioFormat == AudioFormat.ENCODING_PCM_FLOAT
-            val raw16 = ByteArray(CHUNK_BYTES)
-            val rawF = FloatArray(CHUNK_SAMPLES)
-            val outBytes = ByteArray(CHUNK_BYTES)
+            val ch = recorder.channelCount.coerceAtLeast(1) // 2 with "Use two microphones", where the phone allows
+            val raw16 = ByteArray(CHUNK_BYTES * ch)
+            val rawF = FloatArray(CHUNK_SAMPLES * ch)
+            var outBytes = ByteArray(CHUNK_BYTES * 2)
             // Indicator only: a gentler gain cap than transcription uses, so plain room
             // hiss doesn't light up "Hearing voices".
             val agc = Agc(SAMPLE_RATE, maxGain = 16f)
@@ -358,24 +370,25 @@ class RecordingService : Service() {
             var chunks = 0
             BufferedOutputStream(FileOutputStream(file), 1 shl 16).use { out ->
                 while (keepRecording) {
-                    val chunk: FloatArray
-                    val written: Int
+                    val raw: FloatArray
                     if (isFloat) {
                         val n = recorder.read(rawF, 0, rawF.size, AudioRecord.READ_BLOCKING)
                         if (n < 0) { error = "Microphone read error ($n)"; break }
                         if (n == 0 || paused) continue // paused audio is read and thrown away, never written
-                        chunk = rawF.copyOf(n)
-                        written = pcm16(chunk, outBytes) // saved as recorded: no gain
-                        out.write(outBytes, 0, written)
+                        raw = rawF.copyOf(n)
                     } else {
                         val n = recorder.read(raw16, 0, raw16.size)
                         if (n < 0) { error = "Microphone read error ($n)"; break }
                         if (n == 0 || paused) continue
                         val f = FloatArray(n / 2)
-                        chunk = f.copyOf(Pcm.toFloats(raw16, n, f))
-                        written = n
-                        out.write(raw16, 0, n)
+                        raw = f.copyOf(Pcm.toFloats(raw16, n, f))
                     }
+                    // What is saved, drawn and checked for voices: the filtered sound when the live filter is on.
+                    val mono = if (ch == 1) raw else monoMix(raw, ch)
+                    val chunk = filter?.process(mono) ?: mono
+                    if (outBytes.size < chunk.size * 2) outBytes = ByteArray(chunk.size * 2)
+                    val written = pcm16(chunk, outBytes) // saved without gain
+                    out.write(outBytes, 0, written)
                     bytesWritten.addAndGet(written.toLong())
 
                     bars.addLast(levelToBar(rmsDbfs(chunk)))
@@ -388,12 +401,19 @@ class RecordingService : Service() {
                     )
                     if (++chunks % STATE_EVERY_CHUNKS == 0) publishState()
                 }
+                filter?.flush()?.let { tail -> // the last few ms held inside the filter
+                    if (outBytes.size < tail.size * 2) outBytes = ByteArray(tail.size * 2)
+                    val w = pcm16(tail, outBytes)
+                    out.write(outBytes, 0, w)
+                    bytesWritten.addAndGet(w.toLong())
+                }
             } // the file is flushed and closed here
         } catch (e: Exception) {
             error = "${e.message ?: e.javaClass.simpleName}"
             errorCause = e
         } finally {
             runCatching { recorder.stop() }
+            filter?.let { runCatching { it.release() } }
             micEffects.forEach { runCatching { it.release() } }
             micEffects.clear()
             recorder.release()
@@ -504,5 +524,18 @@ class RecordingService : Service() {
         keepRecording = false // the worker still finalizes the row on its own
         scope.cancel()
         super.onDestroy()
+    }
+}
+
+/**
+ * Two microphones combined: the average of the channels. Sound reaching both mics together
+ * (a voice in front of the phone) adds up, while each mic's own hiss partly cancels.
+ */
+internal fun monoMix(interleaved: FloatArray, channels: Int): FloatArray {
+    val frames = interleaved.size / channels
+    return FloatArray(frames) { f ->
+        var sum = 0f
+        for (c in 0 until channels) sum += interleaved[f * channels + c]
+        sum / channels
     }
 }

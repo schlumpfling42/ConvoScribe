@@ -2,6 +2,7 @@ package com.example.convoscribe.transcribe
 
 import android.content.Context
 import android.util.Log
+import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserDpdfNetModelConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserGtcrnModelConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeechDenoiserModelConfig
 import com.k2fsa.sherpa.onnx.OnlineSpeechDenoiser
@@ -27,13 +28,22 @@ class NoiseFilter private constructor(private val denoiser: OnlineSpeechDenoiser
         private const val TAG = "ConvoScribe"
         private const val SAMPLE_RATE = 16_000
         const val ASSET = "gtcrn_simple.onnx"
+        const val STRONG_ASSET = "dpdfnet2.onnx"
 
-        /** Null when the filter can't load: transcription then runs without it instead of failing. */
-        fun create(context: Context, sampleRate: Int): NoiseFilter? {
-            if (sampleRate != SAMPLE_RATE) return null
+        /** Recordings filtered live while recording end in this; transcription doesn't filter them again. */
+        const val CLEAN_SUFFIX = "_clean.pcm"
+
+        fun isPreFiltered(file: java.io.File): Boolean = file.name.endsWith(CLEAN_SUFFIX)
+
+        /** Null when [kind] is Off or the filter can't load: transcription then runs without it instead of failing. */
+        fun create(context: Context, sampleRate: Int, kind: NoiseFilterKind = NoiseFilterKind.STANDARD): NoiseFilter? {
+            if (sampleRate != SAMPLE_RATE || kind == NoiseFilterKind.OFF) return null
             return try {
                 val config = OnlineSpeechDenoiserConfig(
-                    model = OfflineSpeechDenoiserModelConfig(
+                    model = if (kind == NoiseFilterKind.STRONG) OfflineSpeechDenoiserModelConfig(
+                        dpdfnet = OfflineSpeechDenoiserDpdfNetModelConfig(model = STRONG_ASSET),
+                        numThreads = 1,
+                    ) else OfflineSpeechDenoiserModelConfig(
                         gtcrn = OfflineSpeechDenoiserGtcrnModelConfig(model = ASSET),
                         numThreads = 1,
                     ),
@@ -47,6 +57,18 @@ class NoiseFilter private constructor(private val denoiser: OnlineSpeechDenoiser
                 null
             }
         }
+    }
+}
+
+/** Which noise filter to use. */
+enum class NoiseFilterKind(val id: String, val label: String, val description: String) {
+    OFF("off", "Off", "No noise filter."),
+    STANDARD("standard", "Standard", "Removes hum, hiss and music; keeps voices. Best in tests."),
+    STRONG("strong", "Strong", "Separates voices from noise more aggressively. Did worse with rumble in tests.");
+
+    companion object {
+        val DEFAULT = STANDARD
+        fun fromId(id: String?): NoiseFilterKind = entries.firstOrNull { it.id == id } ?: DEFAULT
     }
 }
 

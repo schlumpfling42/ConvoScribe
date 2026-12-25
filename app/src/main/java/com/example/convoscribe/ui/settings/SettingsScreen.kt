@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -63,6 +65,7 @@ import com.example.convoscribe.transcribe.ModelDownloads
 import com.example.convoscribe.transcribe.ModelManager
 import com.example.convoscribe.record.MicMode
 import com.example.convoscribe.transcribe.DetectorSensitivity
+import com.example.convoscribe.transcribe.NoiseFilterKind
 import com.example.convoscribe.transcribe.SpeechModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +83,12 @@ data class SettingsUiState(
     val selected: SpeechModel = SpeechModel.DEFAULT,
     val mic: MicMode = MicMode.DEFAULT,
     val detector: DetectorSensitivity = DetectorSensitivity.DEFAULT,
+    val liveFilter: Boolean = true,
+    val noiseKind: NoiseFilterKind = NoiseFilterKind.DEFAULT,
+    val clarity: Boolean = false,
+    val echoRemoval: Boolean = false,
+    val noiseGate: Boolean = false,
+    val twoMics: Boolean = false,
     val rawSupported: Boolean = true,
     val downloaded: Set<SpeechModel> = emptySet(),
     /** Every download the app knows about, also those started by the processing queue. */
@@ -135,13 +144,19 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             val sel = read(SpeechModel.DEFAULT) { repo.speechModel }
             val mic = read(MicMode.DEFAULT) { repo.micMode }
             val det = read(DetectorSensitivity.DEFAULT) { repo.detectorSensitivity }
+            val live = read(true) { repo.liveNoiseFilter }
+            val nk = read(NoiseFilterKind.DEFAULT) { repo.noiseFilterKind }
+            val cl = read(false) { repo.clarity }
+            val ec = read(false) { repo.echoRemoval }
+            val gt = read(false) { repo.noiseGate }
+            val tm = read(false) { repo.twoMics }
             val rawOk = read(true) { MicMode.rawSupported(getApplication()) }
             val url = read("") { repo.baseUrl }
             val key = read("") { repo.apiKey.orEmpty() }
             val mdl = read("") { repo.model }
             _state.update {
                 it.copy(
-                    selected = sel, mic = mic, detector = det, rawSupported = rawOk, baseUrl = url, apiKey = key, model = mdl, loaded = true,
+                    selected = sel, mic = mic, detector = det, liveFilter = live, noiseKind = nk, clarity = cl, echoRemoval = ec, noiseGate = gt, twoMics = tm, rawSupported = rawOk, baseUrl = url, apiKey = key, model = mdl, loaded = true,
                     status = failure?.let { m -> "Couldn't read saved settings: $m" } ?: it.status,
                 )
             }
@@ -175,6 +190,24 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (!_state.value.loaded) return
         _state.update { it.copy(mic = m) }
         viewModelScope.launch(Dispatchers.IO) { repo.micMode = m }
+    }
+
+    fun selectNoiseKind(k: NoiseFilterKind) = save({ it.copy(noiseKind = k) }) { repo.noiseFilterKind = k }
+    fun setClarity(on: Boolean) = save({ it.copy(clarity = on) }) { repo.clarity = on }
+    fun setEchoRemoval(on: Boolean) = save({ it.copy(echoRemoval = on) }) { repo.echoRemoval = on }
+    fun setNoiseGate(on: Boolean) = save({ it.copy(noiseGate = on) }) { repo.noiseGate = on }
+    fun setTwoMics(on: Boolean) = save({ it.copy(twoMics = on) }) { repo.twoMics = on }
+
+    private fun save(change: (SettingsUiState) -> SettingsUiState, store: () -> Unit) {
+        if (!_state.value.loaded) return
+        _state.update(change)
+        viewModelScope.launch(Dispatchers.IO) { store() }
+    }
+
+    fun setLiveFilter(on: Boolean) {
+        if (!_state.value.loaded) return
+        _state.update { it.copy(liveFilter = on) }
+        viewModelScope.launch(Dispatchers.IO) { repo.liveNoiseFilter = on }
     }
 
     fun selectDetector(d: DetectorSensitivity) {
@@ -303,6 +336,57 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                 }
             }
+
+            SwitchRow(
+                "Use two microphones",
+                "Records from two of the phone's mics and combines them, where the phone allows it. " +
+                    "Cuts mic hiss a little.",
+                s.twoMics, s.loaded, vm::setTwoMics,
+            )
+
+            Spacer(Modifier.height(16.dp))
+            Text("Sound filters", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Used for transcription and when you play a recording back. Only the noise filter " +
+                    "is on by default; the others haven't been tested against real rooms yet.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text("Noise filter", style = MaterialTheme.typography.bodyLarge)
+            NoiseFilterKind.entries.forEach { k ->
+                Row(
+                    Modifier.fillMaxWidth().selectable(
+                        selected = s.noiseKind == k, enabled = s.loaded, role = Role.RadioButton, onClick = { vm.selectNoiseKind(k) },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = s.noiseKind == k, onClick = null)
+                    Column(Modifier.weight(1f).padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                        Text(k.label + if (k == NoiseFilterKind.DEFAULT) " (recommended)" else "", style = MaterialTheme.typography.bodyLarge)
+                        Text(k.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            SwitchRow(
+                "Filter noise while recording",
+                "Runs the noise filter live; the recording is saved filtered. Turn off if it removes " +
+                    "sound you want.",
+                s.liveFilter, s.loaded && s.noiseKind != NoiseFilterKind.OFF, vm::setLiveFilter,
+            )
+            SwitchRow(
+                "Clarity boost",
+                "Sharpens voices by lifting the range where consonants are (around 3 kHz).",
+                s.clarity, s.loaded, vm::setClarity,
+            )
+            SwitchRow(
+                "Echo removal",
+                "Reduces room echo, which smears the words of distant voices.",
+                s.echoRemoval, s.loaded, vm::setEchoRemoval,
+            )
+            SwitchRow(
+                "Noise gate",
+                "Turns the gaps between words down. Can also turn down very faint voices.",
+                s.noiseGate, s.loaded, vm::setNoiseGate,
+            )
 
             Spacer(Modifier.height(16.dp))
             Text("Speech detector sensitivity", style = MaterialTheme.typography.titleMedium)
@@ -455,5 +539,21 @@ private fun ModelRow(
             // A model that queued or running conversations need can't be deleted from under them.
             !selected -> TextButton(onClick = onDelete, enabled = !inUse) { Text(if (inUse) "In use" else "Delete") }
         }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, description: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(
+            value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange,
+        ).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
