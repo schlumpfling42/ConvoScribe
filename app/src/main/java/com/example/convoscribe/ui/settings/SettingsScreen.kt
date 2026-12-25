@@ -62,6 +62,7 @@ import com.example.convoscribe.transcribe.DownloadState
 import com.example.convoscribe.transcribe.ModelDownloads
 import com.example.convoscribe.transcribe.ModelManager
 import com.example.convoscribe.record.MicMode
+import com.example.convoscribe.transcribe.DetectorSensitivity
 import com.example.convoscribe.transcribe.SpeechModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +79,7 @@ import java.util.Locale
 data class SettingsUiState(
     val selected: SpeechModel = SpeechModel.DEFAULT,
     val mic: MicMode = MicMode.DEFAULT,
+    val detector: DetectorSensitivity = DetectorSensitivity.DEFAULT,
     val rawSupported: Boolean = true,
     val downloaded: Set<SpeechModel> = emptySet(),
     /** Every download the app knows about, also those started by the processing queue. */
@@ -132,13 +134,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             }
             val sel = read(SpeechModel.DEFAULT) { repo.speechModel }
             val mic = read(MicMode.DEFAULT) { repo.micMode }
+            val det = read(DetectorSensitivity.DEFAULT) { repo.detectorSensitivity }
             val rawOk = read(true) { MicMode.rawSupported(getApplication()) }
             val url = read("") { repo.baseUrl }
             val key = read("") { repo.apiKey.orEmpty() }
             val mdl = read("") { repo.model }
             _state.update {
                 it.copy(
-                    selected = sel, mic = mic, rawSupported = rawOk, baseUrl = url, apiKey = key, model = mdl, loaded = true,
+                    selected = sel, mic = mic, detector = det, rawSupported = rawOk, baseUrl = url, apiKey = key, model = mdl, loaded = true,
                     status = failure?.let { m -> "Couldn't read saved settings: $m" } ?: it.status,
                 )
             }
@@ -172,6 +175,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (!_state.value.loaded) return
         _state.update { it.copy(mic = m) }
         viewModelScope.launch(Dispatchers.IO) { repo.micMode = m }
+    }
+
+    fun selectDetector(d: DetectorSensitivity) {
+        if (!_state.value.loaded) return
+        _state.update { it.copy(detector = d) }
+        viewModelScope.launch(Dispatchers.IO) { repo.detectorSensitivity = d }
     }
 
     /** No-op when [m] is already downloading (here or in the background). */
@@ -291,6 +300,28 @@ fun SettingsScreen(onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text("Speech detector sensitivity", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "How faint sound can be and still get transcribed. Applies to the next " +
+                    "transcription; use \"Transcribe again\" to redo an older recording.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            DetectorSensitivity.entries.forEach { d ->
+                Row(
+                    Modifier.fillMaxWidth().selectable(
+                        selected = s.detector == d, enabled = s.loaded, role = Role.RadioButton, onClick = { vm.selectDetector(d) },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = s.detector == d, onClick = null)
+                    Column(Modifier.weight(1f).padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                        Text(d.label + if (d == DetectorSensitivity.DEFAULT) " (recommended)" else "", style = MaterialTheme.typography.bodyLarge)
+                        Text(d.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

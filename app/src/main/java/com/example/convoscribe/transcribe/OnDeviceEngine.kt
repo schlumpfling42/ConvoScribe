@@ -23,7 +23,11 @@ import java.io.File
  * decoded by the chosen model (Parakeet or Whisper). Skipping silence saves a lot of
  * time on real conversations.
  */
-class OnDeviceEngine(private val context: Context, private val model: SpeechModel) : TranscriptionEngine {
+class OnDeviceEngine(
+    private val context: Context,
+    private val model: SpeechModel,
+    private val sensitivity: DetectorSensitivity = DetectorSensitivity.DEFAULT,
+) : TranscriptionEngine {
 
     /** Recorded with each transcript so results can say which model made them. */
     val modelUsed: String get() = model.id
@@ -69,7 +73,7 @@ class OnDeviceEngine(private val context: Context, private val model: SpeechMode
                 config = VadModelConfig(
                     sileroVadModelConfig = SileroVadModelConfig(
                         model = ModelManager.vadFile(context).path,
-                        threshold = 0.35f,
+                        threshold = sensitivity.threshold,
                         minSilenceDuration = 0.5f,
                         minSpeechDuration = 0.2f,
                         windowSize = VAD_WINDOW,

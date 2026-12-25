@@ -310,12 +310,13 @@ class ProcessingService : Service() {
             return null
         }
         // The model asked for on this conversation (re-transcribe with another model), else the one in Settings.
-        val model = modelFor(queued, SettingsRepository(applicationContext).speechModel)
+        val settings = SettingsRepository(applicationContext)
+        val model = modelFor(queued, settings.speechModel)
         // modelUsed is written with the new transcript, so a failed re-transcription keeps the old one.
         repo.update(queued.copy(status = Status.TRANSCRIBING, progress = 0, phaseLabel = null, error = null))
         notify(queued.id, "Preparing…")
 
-        val engine = OnDeviceEngine(applicationContext, model) // downloads the model first if needed
+        val engine = OnDeviceEngine(applicationContext, model, settings.detectorSensitivity) // downloads the model first if needed
         _activeModel.value = model
         val text = try {
             withProgress(queued.id) { report ->

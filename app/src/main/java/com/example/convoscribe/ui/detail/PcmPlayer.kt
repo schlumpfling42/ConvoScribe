@@ -4,13 +4,16 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
+import com.example.convoscribe.transcribe.LoudnessBoost
+import com.example.convoscribe.transcribe.Pcm
 import java.io.File
 import java.io.RandomAccessFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Plays the raw recording (16 kHz, mono, 16-bit little-endian PCM) through an [AudioTrack].
+ * Plays the raw recording (16 kHz, mono, 16-bit little-endian PCM) through an [AudioTrack],
+ * turned all the way up ([LoudnessBoost]) so faint sound the mic caught is audible.
  *
  * One daemon thread owns the file handle and the AudioTrack: it sleeps until [play] is called,
  * then streams the file in 100 ms chunks (non-blocking writes, so pause/seek/release take effect
@@ -128,6 +131,8 @@ class PcmPlayer(private val file: File) {
             track = t
 
             val buf = ByteArray(CHUNK_BYTES)
+            val floats = FloatArray(CHUNK_BYTES / 2)
+            var boost = LoudnessBoost(SAMPLE_RATE)
             var bufOff = 0
             var bufLen = 0
             var baseSample = 0L   // file sample that played at head position [headOrigin]
@@ -142,6 +147,7 @@ class PcmPlayer(private val file: File) {
                 t.pause()
                 t.flush()
                 r.seek(sample * 2)
+                boost = LoudnessBoost(SAMPLE_RATE) // fresh level estimate at the new spot
                 bufOff = 0; bufLen = 0
                 baseSample = sample
                 headOrigin = head() // flush resets the head on most devices; this makes it not matter
@@ -201,6 +207,8 @@ class PcmPlayer(private val file: File) {
                         }
                         bufOff = 0
                         bufLen = n and 1.inv() // whole samples only
+                        val count = Pcm.toFloats(buf, bufLen, floats)
+                        boost.process(floats.copyOf(count), buf) // same length, boosted in place
                     }
                     val w = t.write(buf, bufOff, bufLen - bufOff, AudioTrack.WRITE_NON_BLOCKING)
                     if (w < 0) throw IllegalStateException("AudioTrack.write failed: $w")

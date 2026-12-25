@@ -37,6 +37,7 @@ import com.example.convoscribe.settings.SettingsRepository
 import com.example.convoscribe.transcribe.Agc
 import com.example.convoscribe.transcribe.HighPass
 import com.example.convoscribe.transcribe.SpeechChain
+import com.example.convoscribe.transcribe.pcm16
 import com.example.convoscribe.transcribe.Pcm
 import com.example.convoscribe.transcribe.rmsDbfs
 import java.io.BufferedOutputStream
@@ -98,6 +99,7 @@ class RecordingService : Service() {
         private const val CHANNEL_ID = "recording"
         private const val NOTIFICATION_ID = 1
         private const val CHUNK_BYTES = 4_000 // 125 ms of 16-bit mono audio
+        private const val CHUNK_SAMPLES = CHUNK_BYTES / 2
         private const val STATE_EVERY_CHUNKS = 4 // elapsed time is published every 0.5 s
         private const val VOICE_HOLD_MS = 2_000L
         private const val BYTES_PER_MS = 32L // 16 kHz x 2 bytes
@@ -295,31 +297,31 @@ class RecordingService : Service() {
 
     @SuppressLint("MissingPermission") // permission is checked before this is called
     private fun openRecorder(): AudioRecord? {
-        val minBuf = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
-        )
-        if (minBuf <= 0) return null
         val chosen = runCatching { SettingsRepository(this).micMode }.getOrDefault(MicMode.DEFAULT)
         val rawOk = runCatching { MicMode.rawSupported(this) }.getOrDefault(false)
         for (source in MicMode.sourcesToTry(chosen)) {
-            val recorder = try {
-                AudioRecord(
-                    source, SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
-                    maxOf(minBuf * 4, SAMPLE_RATE * 2)
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "Mic source $source failed", e)
-                continue
+            // Full precision first, so faint sound isn't rounded away before the boost; 16-bit if refused.
+            for (encoding in intArrayOf(AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_16BIT)) {
+                val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, encoding)
+                if (minBuf <= 0) continue
+                val recorder = try {
+                    AudioRecord(
+                        source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, encoding,
+                        maxOf(minBuf * 4, SAMPLE_RATE * 4)
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Mic source $source (format $encoding) failed", e)
+                    continue
+                }
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    recorder.release()
+                    Log.w(TAG, "Mic source $source (format $encoding) did not start")
+                    continue
+                }
+                Log.i(TAG, "Recording with mic source $source, format $encoding (chosen ${chosen.id}, unprocessed supported: $rawOk)")
+                disablePhoneProcessing(recorder.audioSessionId)
+                return recorder
             }
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                recorder.release()
-                Log.w(TAG, "Mic source $source did not start")
-                continue
-            }
-            Log.i(TAG, "Recording with mic source $source (chosen ${chosen.id}, unprocessed supported: $rawOk)")
-            disablePhoneProcessing(recorder.audioSessionId)
-            return recorder
         }
         return null
     }
@@ -343,8 +345,10 @@ class RecordingService : Service() {
         var errorCause: Throwable? = null
         try {
             recorder.startRecording()
-            val buf = ByteArray(CHUNK_BYTES)
-            val floats = FloatArray(CHUNK_BYTES / 2)
+            val isFloat = recorder.audioFormat == AudioFormat.ENCODING_PCM_FLOAT
+            val raw16 = ByteArray(CHUNK_BYTES)
+            val rawF = FloatArray(CHUNK_SAMPLES)
+            val outBytes = ByteArray(CHUNK_BYTES)
             // Indicator only: a gentler gain cap than transcription uses, so plain room
             // hiss doesn't light up "Hearing voices".
             val agc = Agc(SAMPLE_RATE, maxGain = 16f)
@@ -354,15 +358,26 @@ class RecordingService : Service() {
             var chunks = 0
             BufferedOutputStream(FileOutputStream(file), 1 shl 16).use { out ->
                 while (keepRecording) {
-                    val n = recorder.read(buf, 0, buf.size)
-                    if (n < 0) { error = "Microphone read error ($n)"; break }
-                    if (n == 0 || paused) continue // paused audio is read and thrown away, never written
+                    val chunk: FloatArray
+                    val written: Int
+                    if (isFloat) {
+                        val n = recorder.read(rawF, 0, rawF.size, AudioRecord.READ_BLOCKING)
+                        if (n < 0) { error = "Microphone read error ($n)"; break }
+                        if (n == 0 || paused) continue // paused audio is read and thrown away, never written
+                        chunk = rawF.copyOf(n)
+                        written = pcm16(chunk, outBytes) // saved as recorded: no gain
+                        out.write(outBytes, 0, written)
+                    } else {
+                        val n = recorder.read(raw16, 0, raw16.size)
+                        if (n < 0) { error = "Microphone read error ($n)"; break }
+                        if (n == 0 || paused) continue
+                        val f = FloatArray(n / 2)
+                        chunk = f.copyOf(Pcm.toFloats(raw16, n, f))
+                        written = n
+                        out.write(raw16, 0, n)
+                    }
+                    bytesWritten.addAndGet(written.toLong())
 
-                    out.write(buf, 0, n)
-                    bytesWritten.addAndGet(n.toLong())
-
-                    val count = Pcm.toFloats(buf, n, floats)
-                    val chunk = floats.copyOf(count)
                     bars.addLast(levelToBar(rmsDbfs(chunk)))
                     while (bars.size > LEVEL_BARS) bars.removeFirst()
                     val nowMs = SystemClock.elapsedRealtime()

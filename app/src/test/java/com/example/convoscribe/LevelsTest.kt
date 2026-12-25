@@ -11,9 +11,9 @@ import org.junit.Test
 
 class LevelsTest {
     @Test fun barMapping() {
-        assertEquals(0f, levelToBar(-60f), 1e-6f)
-        assertEquals(1f, levelToBar(0f), 1e-6f)
-        assertEquals(0.5f, levelToBar(-30f), 1e-6f)
+        assertEquals(0f, levelToBar(-80f), 1e-6f)
+        assertEquals(1f, levelToBar(-20f), 1e-6f)
+        assertEquals(0.5f, levelToBar(-50f), 1e-6f)  // a TV across the room moves the bars
         assertEquals(0f, levelToBar(-120f), 1e-6f)
         assertEquals(1f, levelToBar(6f), 1e-6f)
     }

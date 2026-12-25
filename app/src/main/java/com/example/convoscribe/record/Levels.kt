@@ -7,8 +7,11 @@ data class LevelSnapshot(val bars: List<Float> = emptyList(), val hearingVoices:
 
 const val LEVEL_BARS = 32
 
-/** Maps a dBFS level to a 0..1 bar height: -60 dBFS (or lower) is empty, 0 dBFS is full. */
-fun levelToBar(dbfs: Float): Float = ((dbfs + 60f) / 60f).coerceIn(0f, 1f)
+/**
+ * Maps the mic's raw dBFS level to a 0..1 bar height, tuned to show faint sound: -80 dBFS (or
+ * lower) is empty, -20 dBFS (normal speech close by) and louder is full.
+ */
+fun levelToBar(dbfs: Float): Float = ((dbfs + 80f) / 60f).coerceIn(0f, 1f)
 
 /** True when audio, after gain, is loud enough to be speech rather than room noise. */
 fun isVoiceLike(gainedDbfs: Float): Boolean = gainedDbfs > -35f
