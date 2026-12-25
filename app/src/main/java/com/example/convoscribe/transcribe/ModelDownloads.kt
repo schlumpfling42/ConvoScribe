@@ -42,14 +42,14 @@ object ModelDownloads {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fileLock = Mutex()
-    private val jobs = HashMap<WhisperModel, Deferred<Unit>>() // guarded by itself
+    private val jobs = HashMap<SpeechModel, Deferred<Unit>>() // guarded by itself
 
-    private val _state = MutableStateFlow<Map<WhisperModel, DownloadState>>(emptyMap())
-    val state: StateFlow<Map<WhisperModel, DownloadState>> = _state.asStateFlow()
+    private val _state = MutableStateFlow<Map<SpeechModel, DownloadState>>(emptyMap())
+    val state: StateFlow<Map<SpeechModel, DownloadState>> = _state.asStateFlow()
 
-    private fun set(m: WhisperModel, s: DownloadState) = _state.update { it + (m to s) }
+    private fun set(m: SpeechModel, s: DownloadState) = _state.update { it + (m to s) }
 
-    private fun launchFor(context: Context, m: WhisperModel): Deferred<Unit> = synchronized(jobs) {
+    private fun launchFor(context: Context, m: SpeechModel): Deferred<Unit> = synchronized(jobs) {
         jobs[m]?.takeIf { it.isActive }?.let { return@synchronized it }
         val app = context.applicationContext
         set(m, DownloadState.Running(0, WAITING))
@@ -75,7 +75,7 @@ object ModelDownloads {
     }
 
     /** Starts downloading [model] unless it is already downloading. Returns at once. */
-    fun start(context: Context, model: WhisperModel) {
+    fun start(context: Context, model: SpeechModel) {
         launchFor(context, model)
     }
 
@@ -83,7 +83,7 @@ object ModelDownloads {
      * Returns when [model] is ready: joins a download that is already running or starts one.
      * Throws when the download fails. Cancelling the caller does not stop the download.
      */
-    suspend fun await(context: Context, model: WhisperModel, onProgress: (DownloadState.Running) -> Unit) {
+    suspend fun await(context: Context, model: SpeechModel, onProgress: (DownloadState.Running) -> Unit) {
         if (ModelManager.isReady(context.applicationContext, model)) return // the usual case: nothing to wait for
         val download = launchFor(context, model)
         coroutineScope {

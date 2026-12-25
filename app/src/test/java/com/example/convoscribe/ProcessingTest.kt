@@ -18,7 +18,7 @@ import com.example.convoscribe.pipeline.nextPhase
 import com.example.convoscribe.pipeline.noAudio
 import com.example.convoscribe.pipeline.transcribePercent
 import com.example.convoscribe.summary.Summary
-import com.example.convoscribe.transcribe.WhisperModel
+import com.example.convoscribe.transcribe.SpeechModel
 import com.example.convoscribe.transcribe.downloadErrorMessage
 import com.example.convoscribe.transcribe.downloadLabel
 import java.io.IOException
@@ -148,7 +148,7 @@ class ProcessingTest {
     @Test fun `try again after a failed retranscription transcribes again with the requested model`() {
         val queued = forEnqueue(
             conv(status = Status.DONE, transcript = "[0:00] old", wantSummary = true, summaryJson = checkedSummary),
-            ProcessingJob.RETRANSCRIBE, WhisperModel.SMALL,
+            ProcessingJob.RETRANSCRIBE, SpeechModel.SMALL,
         )!!
         val failed = afterError(queued.copy(status = Status.TRANSCRIBING), IOException("boom"))
         assertEquals(Status.FAILED, failed.status)

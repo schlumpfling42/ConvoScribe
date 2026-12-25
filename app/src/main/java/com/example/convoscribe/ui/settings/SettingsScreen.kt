@@ -62,7 +62,7 @@ import com.example.convoscribe.transcribe.DownloadState
 import com.example.convoscribe.transcribe.ModelDownloads
 import com.example.convoscribe.transcribe.ModelManager
 import com.example.convoscribe.record.MicMode
-import com.example.convoscribe.transcribe.WhisperModel
+import com.example.convoscribe.transcribe.SpeechModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,14 +76,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
 
 data class SettingsUiState(
-    val selected: WhisperModel = WhisperModel.BASE,
+    val selected: SpeechModel = SpeechModel.DEFAULT,
     val mic: MicMode = MicMode.DEFAULT,
     val rawSupported: Boolean = true,
-    val downloaded: Set<WhisperModel> = emptySet(),
+    val downloaded: Set<SpeechModel> = emptySet(),
     /** Every download the app knows about, also those started by the processing queue. */
-    val downloads: Map<WhisperModel, DownloadState> = emptyMap(),
+    val downloads: Map<SpeechModel, DownloadState> = emptyMap(),
     /** Models that queued/running conversations asked for, or that are being transcribed with right now: not deletable. */
-    val inUse: Set<WhisperModel> = emptySet(),
+    val inUse: Set<SpeechModel> = emptySet(),
     val baseUrl: String = "",
     val apiKey: String = "",
     val model: String = "",
@@ -112,7 +112,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             val repo = AppGraph.repo(getApplication())
             combine(repo.observeRequestedModels(), ProcessingService.activeModel) { ids, active ->
                 buildSet {
-                    ids.forEach { id -> WhisperModel.entries.firstOrNull { it.id == id }?.let(::add) }
+                    ids.forEach { id -> SpeechModel.entries.firstOrNull { it.id == id }?.let(::add) }
                     active?.let(::add)
                 }
             }.collect { inUse -> _state.update { it.copy(inUse = inUse) } }
@@ -130,7 +130,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 failure = failure ?: (e.message ?: e.javaClass.simpleName)
                 fallback
             }
-            val sel = read(WhisperModel.BASE) { repo.speechModel }
+            val sel = read(SpeechModel.DEFAULT) { repo.speechModel }
             val mic = read(MicMode.DEFAULT) { repo.micMode }
             val rawOk = read(true) { MicMode.rawSupported(getApplication()) }
             val url = read("") { repo.baseUrl }
@@ -149,7 +149,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun refreshModels() {
         val ctx = getApplication<Application>()
-        val ready = withContext(Dispatchers.IO) { WhisperModel.entries.filter { ModelManager.isReady(ctx, it) }.toSet() }
+        val ready = withContext(Dispatchers.IO) { SpeechModel.entries.filter { ModelManager.isReady(ctx, it) }.toSet() }
         _state.update { it.copy(downloaded = ready) }
     }
 
@@ -162,7 +162,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(storageBytes = bytes) }
     }
 
-    fun select(m: WhisperModel) {
+    fun select(m: SpeechModel) {
         if (!_state.value.loaded) return
         _state.update { it.copy(selected = m) }
         viewModelScope.launch(Dispatchers.IO) { repo.speechModel = m }
@@ -175,11 +175,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** No-op when [m] is already downloading (here or in the background). */
-    fun download(m: WhisperModel) {
+    fun download(m: SpeechModel) {
         ModelDownloads.start(getApplication(), m)
     }
 
-    fun delete(m: WhisperModel) {
+    fun delete(m: SpeechModel) {
         val s = _state.value
         if (m == s.selected || s.downloads[m] is DownloadState.Running || m in s.inUse) return
         viewModelScope.launch {
@@ -244,7 +244,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as Application
     val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(app) } })
     val s by vm.state.collectAsStateWithLifecycle()
-    var confirmDelete by remember { mutableStateOf<WhisperModel?>(null) }
+    var confirmDelete by remember { mutableStateOf<SpeechModel?>(null) }
     var showKey by rememberSaveable { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(s.saved) { if (s.saved) onBack() }
@@ -297,7 +297,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(16.dp))
             Text("Speech model", style = MaterialTheme.typography.titleMedium)
-            WhisperModel.entries.forEach { m ->
+            SpeechModel.entries.forEach { m ->
                 val download = s.downloads[m]
                 ModelRow(
                     m = m,
@@ -388,7 +388,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
 @Composable
 private fun ModelRow(
-    m: WhisperModel,
+    m: SpeechModel,
     selected: Boolean,
     downloaded: Boolean,
     busyWithThis: Boolean,
@@ -399,8 +399,9 @@ private fun ModelRow(
     onDelete: () -> Unit,
 ) {
     val desc = when (m) {
-        WhisperModel.BASE -> "~160 MB, faster"
-        WhisperModel.SMALL -> "~375 MB, more accurate, about 3× slower"
+        SpeechModel.PARAKEET -> "~660 MB, most accurate, best for voices across the room (recommended)"
+        SpeechModel.BASE -> "~160 MB, smaller download, less accurate"
+        SpeechModel.SMALL -> "~375 MB, about 3× slower than Parakeet and less accurate"
     }
     Row(
         Modifier.fillMaxWidth().selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),

@@ -9,7 +9,7 @@ import com.example.convoscribe.pipeline.afterTranscript
 import com.example.convoscribe.pipeline.forEnqueue
 import com.example.convoscribe.pipeline.modelFor
 import com.example.convoscribe.pipeline.noAudio
-import com.example.convoscribe.transcribe.WhisperModel
+import com.example.convoscribe.transcribe.SpeechModel
 import com.example.convoscribe.ui.detail.TranscriptLine
 import com.example.convoscribe.ui.detail.MAX_SHARE_CHARS
 import com.example.convoscribe.ui.detail.limitShareText
@@ -47,13 +47,13 @@ class RequestedModelTest {
     )
 
     @Test fun `requested model wins over settings and bad ids fall back to settings`() {
-        assertEquals(WhisperModel.SMALL, modelFor(conv("small.en"), WhisperModel.BASE))
-        assertEquals(WhisperModel.BASE, modelFor(conv(null), WhisperModel.BASE))
-        assertEquals(WhisperModel.SMALL, modelFor(conv("nonsense"), WhisperModel.SMALL))
+        assertEquals(SpeechModel.SMALL, modelFor(conv("small.en"), SpeechModel.BASE))
+        assertEquals(SpeechModel.BASE, modelFor(conv(null), SpeechModel.BASE))
+        assertEquals(SpeechModel.SMALL, modelFor(conv("nonsense"), SpeechModel.SMALL))
     }
 
     @Test fun `retranscribe stores the requested model, try again keeps it`() {
-        val q = forEnqueue(conv(), ProcessingJob.RETRANSCRIBE, WhisperModel.SMALL)!!
+        val q = forEnqueue(conv(), ProcessingJob.RETRANSCRIBE, SpeechModel.SMALL)!!
         assertEquals("small.en", q.requestedModel)
         assertEquals("small.en", forEnqueue(conv("small.en"), ProcessingJob.TRANSCRIBE)!!.requestedModel)
         assertNull(forEnqueue(conv(), ProcessingJob.RETRANSCRIBE)!!.requestedModel)

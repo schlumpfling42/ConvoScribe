@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.example.convoscribe.record.MicMode
 import com.example.convoscribe.summary.OpenAiCompatEngine
-import com.example.convoscribe.transcribe.WhisperModel
+import com.example.convoscribe.transcribe.SpeechModel
 
 /**
  * AI server settings. Everything is blank by default, so nothing leaves the
@@ -31,8 +31,8 @@ class SettingsRepository(context: Context) {
             }
         }
 
-    var speechModel: WhisperModel
-        get() = WhisperModel.fromId(prefs.getString(KEY_SPEECH_MODEL, null))
+    var speechModel: SpeechModel
+        get() = SpeechModel.fromId(prefs.getString(KEY_SPEECH_MODEL, null))
         set(v) = prefs.edit { putString(KEY_SPEECH_MODEL, v.id) }
 
     var micMode: MicMode

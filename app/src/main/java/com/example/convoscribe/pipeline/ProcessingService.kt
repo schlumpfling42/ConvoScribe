@@ -25,7 +25,7 @@ import com.example.convoscribe.data.Status
 import com.example.convoscribe.settings.SettingsRepository
 import com.example.convoscribe.summary.SummaryRouter
 import com.example.convoscribe.transcribe.OnDeviceEngine
-import com.example.convoscribe.transcribe.WhisperModel
+import com.example.convoscribe.transcribe.SpeechModel
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
@@ -76,10 +76,10 @@ class ProcessingService : Service() {
         @Volatile var isRunning = false
             private set
 
-        private val _activeModel = MutableStateFlow<WhisperModel?>(null)
+        private val _activeModel = MutableStateFlow<SpeechModel?>(null)
 
         /** The speech model the queue is transcribing with right now (null when idle); Settings won't delete it. */
-        val activeModel: StateFlow<WhisperModel?> = _activeModel.asStateFlow()
+        val activeModel: StateFlow<SpeechModel?> = _activeModel.asStateFlow()
 
         private const val TIMEOUT_MESSAGE = "Processing was stopped by Android. Tap Try again."
 
@@ -87,7 +87,7 @@ class ProcessingService : Service() {
         fun start(context: Context) = send(context, Intent(context, ProcessingService::class.java).setAction(ACTION_START))
 
         /** Puts conversation [id] in the queue for [job] (see [forEnqueue]), then drains. */
-        fun enqueue(context: Context, id: Long, job: ProcessingJob, model: WhisperModel? = null) = send(
+        fun enqueue(context: Context, id: Long, job: ProcessingJob, model: SpeechModel? = null) = send(
             context,
             Intent(context, ProcessingService::class.java)
                 .setAction(ACTION_ENQUEUE).putExtra(EXTRA_ID, id).putExtra(EXTRA_JOB, job.name)
@@ -158,7 +158,7 @@ class ProcessingService : Service() {
         val action = intent?.action
         val id = intent?.getLongExtra(EXTRA_ID, 0L) ?: 0L
         val job = intent?.getStringExtra(EXTRA_JOB)?.let { name -> ProcessingJob.entries.firstOrNull { it.name == name } }
-        val model = intent?.getStringExtra(EXTRA_MODEL)?.let { mid -> WhisperModel.entries.firstOrNull { it.id == mid } }
+        val model = intent?.getStringExtra(EXTRA_MODEL)?.let { mid -> SpeechModel.entries.firstOrNull { it.id == mid } }
         scope.launch {
             try {
                 when (action) {
@@ -184,7 +184,7 @@ class ProcessingService : Service() {
         else -> 0
     }
 
-    private suspend fun handleEnqueue(id: Long, job: ProcessingJob, model: WhisperModel?) = lock.withLock {
+    private suspend fun handleEnqueue(id: Long, job: ProcessingJob, model: SpeechModel?) = lock.withLock {
         if (id == currentId) return@withLock // already being processed
         val row = repo.get(id) ?: return@withLock
         forEnqueue(row, job, model)?.let { repo.update(it) }

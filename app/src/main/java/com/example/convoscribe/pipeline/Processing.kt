@@ -7,7 +7,7 @@ import com.example.convoscribe.data.summaryDataFromJson
 import com.example.convoscribe.data.toData
 import com.example.convoscribe.data.toJson
 import com.example.convoscribe.summary.Summary
-import com.example.convoscribe.transcribe.WhisperModel
+import com.example.convoscribe.transcribe.SpeechModel
 
 /** What the user asked for on a conversation (see [forEnqueue]). */
 enum class ProcessingJob { TRANSCRIBE, SUMMARIZE, RETRANSCRIBE }
@@ -45,7 +45,7 @@ fun nextPhase(c: Conversation): Phase = when {
  *   them and the pending flag (so "Try again" re-transcribes); a cancel keeps them and
  *   clears the flag.
  */
-fun forEnqueue(c: Conversation, job: ProcessingJob, model: WhisperModel? = null): Conversation? {
+fun forEnqueue(c: Conversation, job: ProcessingJob, model: SpeechModel? = null): Conversation? {
     if (c.status == Status.RECORDING || c.status == Status.TRANSCRIBING || c.status == Status.SUMMARIZING) return null
     val queued = c.copy(status = Status.QUEUED, progress = 0, error = null, phaseLabel = null)
     return when (job) {
@@ -58,8 +58,8 @@ fun forEnqueue(c: Conversation, job: ProcessingJob, model: WhisperModel? = null)
 }
 
 /** The model for a run: the one asked for on this conversation (if valid), else the Settings model. */
-fun modelFor(c: Conversation, settingsModel: WhisperModel): WhisperModel =
-    WhisperModel.entries.firstOrNull { it.id == c.requestedModel } ?: settingsModel
+fun modelFor(c: Conversation, settingsModel: SpeechModel): SpeechModel =
+    SpeechModel.entries.firstOrNull { it.id == c.requestedModel } ?: settingsModel
 
 private fun uncheckAll(json: String): String {
     val data = summaryDataFromJson(json) ?: return json

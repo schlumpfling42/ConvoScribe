@@ -12,7 +12,7 @@ import android.media.MediaRecorder
 enum class MicMode(val id: String, val label: String, val description: String, val source: Int) {
     RAW(
         "raw", "Unprocessed",
-        "Raw sound from the mic, nothing removed. Best for voices across the room.",
+        "Raw sound from the mic, nothing removed.",
         MediaRecorder.AudioSource.UNPROCESSED,
     ),
     VOICE(
@@ -22,7 +22,7 @@ enum class MicMode(val id: String, val label: String, val description: String, v
     ),
     CAMCORDER(
         "camcorder", "Video",
-        "The mode the camera uses for video. Often uses several mics.",
+        "The mode the camera uses for video. Picks up a TV or voices across the room best.",
         MediaRecorder.AudioSource.CAMCORDER,
     ),
     STANDARD(
@@ -32,7 +32,7 @@ enum class MicMode(val id: String, val label: String, val description: String, v
     );
 
     companion object {
-        val DEFAULT = RAW
+        val DEFAULT = CAMCORDER
         fun fromId(id: String?): MicMode = entries.firstOrNull { it.id == id } ?: DEFAULT
 
         /** Android says whether a phone really supports the Unprocessed mode. */

@@ -24,7 +24,7 @@ data class Conversation(
     val error: String? = null,
     /** Re-transcription asked for: the queue transcribes again; the old transcript stays until it succeeds. */
     val pendingRetranscribe: Boolean = false,
-    /** [com.example.convoscribe.transcribe.WhisperModel] id for the next run only (cleared when it ends); null = Settings model. */
+    /** [com.example.convoscribe.transcribe.SpeechModel] id for the next run only (cleared when it ends); null = Settings model. */
     val requestedModel: String? = null,
     /** Shown instead of the usual status text while the queue waits on something else (e.g. "Downloading speech model 37%"). */
     val phaseLabel: String? = null,

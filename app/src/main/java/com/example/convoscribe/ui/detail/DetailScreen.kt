@@ -81,7 +81,7 @@ import com.example.convoscribe.data.SummaryData
 import com.example.convoscribe.data.summaryDataFromJson
 import com.example.convoscribe.pipeline.NO_SPEECH
 import com.example.convoscribe.pipeline.ProcessingJob
-import com.example.convoscribe.transcribe.WhisperModel
+import com.example.convoscribe.transcribe.SpeechModel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -120,9 +120,9 @@ fun DetailScreen(id: Long, onBack: () -> Unit) {
     val processing = conv != null && conv.status in DetailViewModel.PROCESSING
     val recording = conv?.status == Status.RECORDING
     val hasTranscript = !conv?.transcript.isNullOrBlank()
-    val otherModel: WhisperModel? = remember(conv?.modelUsed, settingsModel) {
-        val used = WhisperModel.entries.firstOrNull { it.id == conv?.modelUsed } ?: settingsModel
-        used?.let { u -> WhisperModel.entries.first { it != u } }
+    val otherModels: List<SpeechModel> = remember(conv?.modelUsed, settingsModel) {
+        val used = SpeechModel.entries.firstOrNull { it.id == conv?.modelUsed } ?: settingsModel
+        if (used == null) emptyList() else SpeechModel.entries.filter { it != used }
     }
 
     Scaffold(
@@ -151,11 +151,11 @@ fun DetailScreen(id: Long, onBack: () -> Unit) {
                                 enabled = !processing && !recording && hasTranscript,
                                 onClick = { menuOpen = false; vm.enqueue(ProcessingJob.SUMMARIZE) },
                             )
-                            if (otherModel != null) {
+                            otherModels.forEach { other ->
                                 DropdownMenuItem(
-                                    text = { Text("Transcribe again with ${otherModel.label}") },
+                                    text = { Text("Transcribe again with ${other.label}") },
                                     enabled = !processing && !recording,
-                                    onClick = { menuOpen = false; vm.enqueue(ProcessingJob.RETRANSCRIBE, otherModel) },
+                                    onClick = { menuOpen = false; vm.enqueue(ProcessingJob.RETRANSCRIBE, other) },
                                 )
                             }
                             if (!recording) {

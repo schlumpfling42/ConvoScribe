@@ -12,7 +12,7 @@ import com.example.convoscribe.data.toJson
 import com.example.convoscribe.pipeline.ProcessingJob
 import com.example.convoscribe.pipeline.ProcessingService
 import com.example.convoscribe.settings.SettingsRepository
-import com.example.convoscribe.transcribe.WhisperModel
+import com.example.convoscribe.transcribe.SpeechModel
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,8 +35,8 @@ class DetailViewModel(app: Application, private val id: Long) : AndroidViewModel
     val player: StateFlow<PcmPlayer?> = _player
 
     /** The model chosen in Settings (read off the main thread); null until loaded. */
-    private val _settingsModel = MutableStateFlow<WhisperModel?>(null)
-    val settingsModel: StateFlow<WhisperModel?> = _settingsModel
+    private val _settingsModel = MutableStateFlow<SpeechModel?>(null)
+    val settingsModel: StateFlow<SpeechModel?> = _settingsModel
 
     private var playerChecked = false
     private var released = false
@@ -102,7 +102,7 @@ class DetailViewModel(app: Application, private val id: Long) : AndroidViewModel
         c.copy(summaryJson = data.copy(actionItems = items).toJson())
     }
 
-    fun enqueue(job: ProcessingJob, model: WhisperModel? = null) {
+    fun enqueue(job: ProcessingJob, model: SpeechModel? = null) {
         ProcessingService.enqueue(getApplication(), id, job, model)
     }
 

@@ -6,10 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MicModeTest {
-    @Test fun defaultIsUnprocessed() {
-        assertEquals(MicMode.RAW, MicMode.fromId(null))
-        assertEquals(MicMode.RAW, MicMode.fromId("nonsense"))
-        assertEquals(MicMode.CAMCORDER, MicMode.fromId("camcorder"))
+    @Test fun defaultIsVideo() {
+        assertEquals(MicMode.CAMCORDER, MicMode.fromId(null))
+        assertEquals(MicMode.CAMCORDER, MicMode.fromId("nonsense"))
+        assertEquals(MicMode.RAW, MicMode.fromId("raw"))
     }
 
     @Test fun rawFirstThenFallbacks() {
