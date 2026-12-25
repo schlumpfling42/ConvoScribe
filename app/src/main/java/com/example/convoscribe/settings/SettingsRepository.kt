@@ -3,6 +3,7 @@ package com.example.convoscribe.settings
 import android.content.Context
 import androidx.core.content.edit
 import com.example.convoscribe.summary.OpenAiCompatEngine
+import com.example.convoscribe.transcribe.WhisperModel
 
 /**
  * AI server settings. Everything is blank by default, so nothing leaves the
@@ -29,6 +30,15 @@ class SettingsRepository(context: Context) {
             }
         }
 
+    var speechModel: WhisperModel
+        get() = WhisperModel.fromId(prefs.getString(KEY_SPEECH_MODEL, null))
+        set(v) = prefs.edit { putString(KEY_SPEECH_MODEL, v.id) }
+
+    /** The recording screen's "transcript + summary" toggle, remembered from the last recording. */
+    var lastWantSummary: Boolean
+        get() = prefs.getBoolean(KEY_LAST_WANT_SUMMARY, false)
+        set(v) = prefs.edit { putBoolean(KEY_LAST_WANT_SUMMARY, v) }
+
     val isRemoteConfigured: Boolean
         get() = baseUrl.isNotBlank() && model.isNotBlank()
 
@@ -39,6 +49,8 @@ class SettingsRepository(context: Context) {
     private companion object {
         const val KEY_URL = "base_url"
         const val KEY_MODEL = "model"
+        const val KEY_SPEECH_MODEL = "speech_model"
         const val KEY_API_KEY = "api_key_enc"
+        const val KEY_LAST_WANT_SUMMARY = "last_want_summary"
     }
 }

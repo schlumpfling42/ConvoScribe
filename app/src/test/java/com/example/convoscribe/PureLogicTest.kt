@@ -83,6 +83,14 @@ class OpenAiProtocolTest {
         assertNull(OpenAiProtocol.parseSummary("Just a plain summary without braces."))
     }
 
+    @Test fun `summary title is parsed`() {
+        val s = OpenAiProtocol.parseSummary(
+            """{"title":"Budget review","summary":"We met.","action_items":[],"key_points":[]}"""
+        )
+        assertEquals("Budget review", s!!.title)
+        assertNull(OpenAiProtocol.parseSummary("""{"summary":"We met."}""")!!.title)
+    }
+
     @Test fun `model ids are listed`() {
         val ids = OpenAiProtocol.parseModelIds("""{"object":"list","data":[{"id":"a"},{"id":"b"}]}""")
         assertEquals(listOf("a", "b"), ids)

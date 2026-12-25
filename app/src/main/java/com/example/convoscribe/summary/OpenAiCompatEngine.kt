@@ -1,13 +1,18 @@
 package com.example.convoscribe.summary
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
 class HttpStatusException(val code: Int, message: String) : IOException(message)
 
@@ -68,7 +73,7 @@ class OpenAiCompatEngine(
         }
     }
 
-    private fun ask(system: String, user: String): Summary {
+    private suspend fun ask(system: String, user: String): Summary {
         val content = try {
             post(OpenAiProtocol.chatRequest(model, system, user, jsonMode = true))
         } catch (e: HttpStatusException) {
@@ -80,16 +85,30 @@ class OpenAiCompatEngine(
             ?: Summary(summary = content.trim(), actionItems = emptyList(), keyPoints = emptyList())
     }
 
-    private fun post(body: String): String {
+    /** Cancelling the coroutine cancels the HTTP call at once (no waiting for a slow server). */
+    private suspend fun post(body: String): String {
         val req = Request.Builder()
             .url("$baseUrl/chat/completions")
             .post(body.toRequestBody("application/json".toMediaType()))
             .auth()
             .build()
-        client.newCall(req).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw HttpStatusException(resp.code, "HTTP ${resp.code}: ${text.take(300)}")
-            return OpenAiProtocol.parseContent(text)
+        val call = client.newCall(req)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use { resp ->
+                            val text = resp.body?.string().orEmpty()
+                            if (!resp.isSuccessful) throw HttpStatusException(resp.code, "HTTP ${resp.code}: ${text.take(300)}")
+                            OpenAiProtocol.parseContent(text)
+                        }
+                    }
+                    cont.resumeWith(result) // ignored if already cancelled
+                }
+            })
         }
     }
 
@@ -109,7 +128,8 @@ class OpenAiCompatEngine(
 
         private const val FORMAT =
             "Reply with only a JSON object of the form " +
-                "{\"summary\": string, \"action_items\": [string], \"key_points\": [string]}. " +
+                "{\"title\": string, \"summary\": string, \"action_items\": [string], \"key_points\": [string]}. " +
+                "The title names the topic of the conversation in at most 6 words. " +
                 "Use empty arrays when there are none. Write in the language of the transcript."
 
         private const val SYSTEM_FULL =

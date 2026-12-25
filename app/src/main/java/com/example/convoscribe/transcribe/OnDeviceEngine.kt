@@ -22,10 +22,15 @@ import java.io.File
  * capped at 20 s), and each segment is decoded separately. This also skips
  * silence, which saves a lot of time on real conversations.
  */
-class OnDeviceEngine(private val context: Context) : TranscriptionEngine {
+class OnDeviceEngine(private val context: Context, private val model: WhisperModel) : TranscriptionEngine {
+
+    /** Recorded with each transcript so results can say which model made them. */
+    val modelUsed: String get() = model.id
 
     override suspend fun transcribe(pcmFile: File, onProgress: (String) -> Unit): String {
-        val dir = ModelManager.ensureModels(context, onProgress)
+        // Shared with Settings: joins a download that is already running instead of starting a second one.
+        ModelDownloads.await(context, model) { onProgress(it.label) }
+        val dir = ModelManager.dir(context, model)
 
         return withContext(Dispatchers.Default) {
             onProgress("Loading speech model…")
@@ -34,12 +39,12 @@ class OnDeviceEngine(private val context: Context) : TranscriptionEngine {
                     featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
                     modelConfig = OfflineModelConfig(
                         whisper = OfflineWhisperModelConfig(
-                            encoder = File(dir, ModelManager.ENCODER).path,
-                            decoder = File(dir, ModelManager.DECODER).path,
+                            encoder = File(dir, model.encoderName).path,
+                            decoder = File(dir, model.decoderName).path,
                             language = "en",
                             task = "transcribe",
                         ),
-                        tokens = File(dir, ModelManager.TOKENS).path,
+                        tokens = File(dir, model.tokensName).path,
                         modelType = "whisper",
                         numThreads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
                     ),
@@ -49,10 +54,10 @@ class OnDeviceEngine(private val context: Context) : TranscriptionEngine {
             val vad = Vad(
                 config = VadModelConfig(
                     sileroVadModelConfig = SileroVadModelConfig(
-                        model = File(dir, ModelManager.VAD).path,
-                        threshold = 0.5f,
+                        model = ModelManager.vadFile(context).path,
+                        threshold = 0.35f,
                         minSilenceDuration = 0.5f,
-                        minSpeechDuration = 0.25f,
+                        minSpeechDuration = 0.2f,
                         windowSize = VAD_WINDOW,
                         maxSpeechDuration = 20f, // stay well under Whisper's 30 s limit
                     ),
@@ -62,6 +67,7 @@ class OnDeviceEngine(private val context: Context) : TranscriptionEngine {
             )
 
             try {
+                val agc = Agc(SAMPLE_RATE) // one per run; the stored file is never modified
                 val lines = mutableListOf<String>()
                 val total = Pcm.sampleCount(pcmFile).coerceAtLeast(1)
                 var fed = 0L
@@ -81,7 +87,7 @@ class OnDeviceEngine(private val context: Context) : TranscriptionEngine {
                 onProgress("Transcribing… 0%")
                 Pcm.forEachWindow(pcmFile, VAD_WINDOW) { window ->
                     ensureActive()
-                    vad.acceptWaveform(window)
+                    vad.acceptWaveform(agc.process(window))
                     fed += window.size
                     drain()
                     val pct = (fed * 100 / total).toInt().coerceAtMost(100)

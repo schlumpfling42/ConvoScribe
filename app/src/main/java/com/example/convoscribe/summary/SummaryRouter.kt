@@ -1,6 +1,8 @@
 package com.example.convoscribe.summary
 
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Uses the AI server when one is set up, otherwise (or when it fails) the
@@ -21,6 +23,7 @@ class SummaryRouter(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive() // cancelled: don't fall back
             offline.summarize(transcript, onProgress).copy(
                 source = "${ExtractiveEngine.SOURCE}: the AI server failed (${e.message ?: e.javaClass.simpleName})"
             )

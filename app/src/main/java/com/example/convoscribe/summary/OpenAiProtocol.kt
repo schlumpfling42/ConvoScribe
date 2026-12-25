@@ -54,7 +54,8 @@ object OpenAiProtocol {
         val actions = asList(obj["action_items"] ?: obj["actionItems"])
         val points = asList(obj["key_points"] ?: obj["keyPoints"])
         if (summary.isBlank() && actions.isEmpty() && points.isEmpty()) return null
-        return Summary(summary.trim(), actions, points)
+        val title = obj["title"]?.let(::asText)?.trim()?.trim('"')?.takeIf { it.isNotBlank() }
+        return Summary(summary.trim(), actions, points, title = title)
     }
 
     fun extractJsonObject(content: String): JsonObject? {
