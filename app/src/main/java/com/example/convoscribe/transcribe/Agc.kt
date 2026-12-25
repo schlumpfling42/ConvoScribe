@@ -22,7 +22,7 @@ class Agc(
     private val sampleRate: Int = 16_000,
     targetDbfs: Float = -20f,
     private val windowSec: Float = 1.5f,
-    private val maxGain: Float = 16f,
+    private val maxGain: Float = 64f,
 ) {
     private val targetRms = Math.pow(10.0, targetDbfs / 20.0).toFloat()
     private val levelAlpha = 1f - exp(-1f / (windowSec * sampleRate))

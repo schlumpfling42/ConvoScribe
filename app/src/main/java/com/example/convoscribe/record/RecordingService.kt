@@ -321,7 +321,9 @@ class RecordingService : Service() {
             recorder.startRecording()
             val buf = ByteArray(CHUNK_BYTES)
             val floats = FloatArray(CHUNK_BYTES / 2)
-            val agc = Agc(SAMPLE_RATE)
+            // Indicator only: a gentler gain cap than transcription uses, so plain room
+            // hiss doesn't light up "Hearing voices".
+            val agc = Agc(SAMPLE_RATE, maxGain = 16f)
             val bars = ArrayDeque<Float>()
             var lastVoiceAt = Long.MIN_VALUE
             var chunks = 0

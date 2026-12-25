@@ -109,7 +109,7 @@ class OnDeviceEngine(private val context: Context, private val model: WhisperMod
     private fun decode(recognizer: OfflineRecognizer, samples: FloatArray): String {
         val stream = recognizer.createStream()
         try {
-            stream.acceptWaveform(samples, SAMPLE_RATE)
+            stream.acceptWaveform(normalizeSegment(samples), SAMPLE_RATE)
             recognizer.decode(stream)
             return cleanup(recognizer.getResult(stream).text)
         } finally {
@@ -122,6 +122,26 @@ class OnDeviceEngine(private val context: Context, private val model: WhisperMod
         private const val VAD_WINDOW = 512 // samples; required by Silero VAD at 16 kHz
 
         private val NON_SPEECH = Regex("""^[\[(].*[\])]$""")
+
+        private const val SEGMENT_TARGET_RMS = 0.1f // -20 dBFS
+        private const val SEGMENT_MAX_GAIN = 30f
+
+        /**
+         * Brings one speech segment to a steady loudness before Whisper hears it, so a
+         * far-away voice reaches the model as loud as a near one. Never more than
+         * [SEGMENT_MAX_GAIN]; peaks are limited so loud segments are never clipped.
+         */
+        fun normalizeSegment(samples: FloatArray): FloatArray {
+            if (samples.isEmpty()) return samples
+            var sum = 0.0
+            var peak = 0f
+            for (s in samples) { sum += s.toDouble() * s; peak = maxOf(peak, kotlin.math.abs(s)) }
+            val rms = kotlin.math.sqrt(sum / samples.size).toFloat()
+            if (rms < 1e-6f) return samples
+            var gain = (SEGMENT_TARGET_RMS / rms).coerceAtMost(SEGMENT_MAX_GAIN)
+            if (peak * gain > 0.99f) gain = 0.99f / peak
+            return FloatArray(samples.size) { samples[it] * gain }
+        }
 
         /** Drops Whisper's non-speech tags like "[BLANK_AUDIO]" or "(music)". */
         fun cleanup(text: String): String {

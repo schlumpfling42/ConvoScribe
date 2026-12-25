@@ -1,6 +1,7 @@
 package com.example.convoscribe
 
 import com.example.convoscribe.transcribe.Agc
+import com.example.convoscribe.transcribe.OnDeviceEngine
 import com.example.convoscribe.transcribe.rmsDbfs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -31,8 +32,8 @@ class AgcTest {
     fun `gain never exceeds cap`() {
         val agc = Agc()
         val out = agc.process(sine(-80f, 3))
-        assertTrue(agc.currentGain <= 16f)
-        assertTrue(rmsDbfs(out) <= -80f + 24.1f)
+        assertTrue(agc.currentGain <= 64f)
+        assertTrue(rmsDbfs(out) <= -80f + 36.2f)
     }
 
     @Test
@@ -48,5 +49,19 @@ class AgcTest {
         val out = Agc().process(FloatArray(sr))
         assertTrue(out.all { it == 0f })
         assertEquals(-120f, rmsDbfs(out), 0f)
+    }
+
+    @Test
+    fun `far-away speech segment is brought to a steady level`() {
+        val out = OnDeviceEngine.normalizeSegment(sine(-50f, 1))
+        assertEquals(-20f, rmsDbfs(out), 0.5f)
+    }
+
+    @Test
+    fun `segment leveling never clips and caps its gain`() {
+        val loud = OnDeviceEngine.normalizeSegment(sine(-3f, 1))
+        assertTrue(loud.all { it in -0.99f..0.99f })
+        val faint = OnDeviceEngine.normalizeSegment(sine(-90f, 1))
+        assertTrue(rmsDbfs(faint) <= -90f + 29.6f) // at most 30x
     }
 }
