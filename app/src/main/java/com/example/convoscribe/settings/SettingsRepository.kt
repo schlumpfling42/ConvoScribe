@@ -2,6 +2,7 @@ package com.example.convoscribe.settings
 
 import android.content.Context
 import androidx.core.content.edit
+import com.example.convoscribe.record.MicMode
 import com.example.convoscribe.summary.OpenAiCompatEngine
 import com.example.convoscribe.transcribe.WhisperModel
 
@@ -34,6 +35,10 @@ class SettingsRepository(context: Context) {
         get() = WhisperModel.fromId(prefs.getString(KEY_SPEECH_MODEL, null))
         set(v) = prefs.edit { putString(KEY_SPEECH_MODEL, v.id) }
 
+    var micMode: MicMode
+        get() = MicMode.fromId(prefs.getString(KEY_MIC_MODE, null))
+        set(v) = prefs.edit { putString(KEY_MIC_MODE, v.id) }
+
     /** The recording screen's "transcript + summary" toggle, remembered from the last recording. */
     var lastWantSummary: Boolean
         get() = prefs.getBoolean(KEY_LAST_WANT_SUMMARY, false)
@@ -50,6 +55,7 @@ class SettingsRepository(context: Context) {
         const val KEY_URL = "base_url"
         const val KEY_MODEL = "model"
         const val KEY_SPEECH_MODEL = "speech_model"
+        const val KEY_MIC_MODE = "mic_mode"
         const val KEY_API_KEY = "api_key_enc"
         const val KEY_LAST_WANT_SUMMARY = "last_want_summary"
     }

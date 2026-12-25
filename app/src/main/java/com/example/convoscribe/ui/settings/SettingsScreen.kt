@@ -61,6 +61,7 @@ import com.example.convoscribe.summary.OpenAiCompatEngine
 import com.example.convoscribe.transcribe.DownloadState
 import com.example.convoscribe.transcribe.ModelDownloads
 import com.example.convoscribe.transcribe.ModelManager
+import com.example.convoscribe.record.MicMode
 import com.example.convoscribe.transcribe.WhisperModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,8 @@ import java.util.Locale
 
 data class SettingsUiState(
     val selected: WhisperModel = WhisperModel.BASE,
+    val mic: MicMode = MicMode.DEFAULT,
+    val rawSupported: Boolean = true,
     val downloaded: Set<WhisperModel> = emptySet(),
     /** Every download the app knows about, also those started by the processing queue. */
     val downloads: Map<WhisperModel, DownloadState> = emptyMap(),
@@ -128,12 +131,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 fallback
             }
             val sel = read(WhisperModel.BASE) { repo.speechModel }
+            val mic = read(MicMode.DEFAULT) { repo.micMode }
+            val rawOk = read(true) { MicMode.rawSupported(getApplication()) }
             val url = read("") { repo.baseUrl }
             val key = read("") { repo.apiKey.orEmpty() }
             val mdl = read("") { repo.model }
             _state.update {
                 it.copy(
-                    selected = sel, baseUrl = url, apiKey = key, model = mdl, loaded = true,
+                    selected = sel, mic = mic, rawSupported = rawOk, baseUrl = url, apiKey = key, model = mdl, loaded = true,
                     status = failure?.let { m -> "Couldn't read saved settings: $m" } ?: it.status,
                 )
             }
@@ -161,6 +166,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (!_state.value.loaded) return
         _state.update { it.copy(selected = m) }
         viewModelScope.launch(Dispatchers.IO) { repo.speechModel = m }
+    }
+
+    fun selectMic(m: MicMode) {
+        if (!_state.value.loaded) return
+        _state.update { it.copy(mic = m) }
+        viewModelScope.launch(Dispatchers.IO) { repo.micMode = m }
     }
 
     /** No-op when [m] is already downloading (here or in the background). */
@@ -258,6 +269,33 @@ fun SettingsScreen(onBack: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Text("Microphone", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Applies to the next recording. If voices or the TV are missing when you play a " +
+                    "recording back, try another mode.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            MicMode.entries.forEach { m ->
+                val unsupported = m == MicMode.RAW && !s.rawSupported
+                Row(
+                    Modifier.fillMaxWidth().selectable(
+                        selected = s.mic == m, enabled = s.loaded, role = Role.RadioButton, onClick = { vm.selectMic(m) },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = s.mic == m, onClick = null)
+                    Column(Modifier.weight(1f).padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+                        Text(m.label + if (m == MicMode.DEFAULT) " (recommended)" else "", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (unsupported) m.description + " This phone doesn't list it; the app tries it anyway." else m.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
             Text("Speech model", style = MaterialTheme.typography.titleMedium)
             WhisperModel.entries.forEach { m ->
                 val download = s.downloads[m]

@@ -13,7 +13,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
@@ -86,9 +85,6 @@ class RecordingService : Service() {
 
     companion object {
         const val SAMPLE_RATE = 16_000
-
-        /** Tuned for speech picked up from across a room, with less processing than plain MIC. */
-        const val MIC_SOURCE = MediaRecorder.AudioSource.VOICE_RECOGNITION
 
         const val ACTION_START = "com.example.convoscribe.action.START"
         const val ACTION_STOP = "com.example.convoscribe.action.STOP"
@@ -303,21 +299,29 @@ class RecordingService : Service() {
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
         if (minBuf <= 0) return null
-        val recorder = try {
-            AudioRecord(
-                MIC_SOURCE, SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuf * 4, SAMPLE_RATE * 2)
-            )
-        } catch (e: Exception) {
-            return null
+        val chosen = runCatching { SettingsRepository(this).micMode }.getOrDefault(MicMode.DEFAULT)
+        val rawOk = runCatching { MicMode.rawSupported(this) }.getOrDefault(false)
+        for (source in MicMode.sourcesToTry(chosen)) {
+            val recorder = try {
+                AudioRecord(
+                    source, SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuf * 4, SAMPLE_RATE * 2)
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Mic source $source failed", e)
+                continue
+            }
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                Log.w(TAG, "Mic source $source did not start")
+                continue
+            }
+            Log.i(TAG, "Recording with mic source $source (chosen ${chosen.id}, unprocessed supported: $rawOk)")
+            disablePhoneProcessing(recorder.audioSessionId)
+            return recorder
         }
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            recorder.release()
-            return null
-        }
-        disablePhoneProcessing(recorder.audioSessionId)
-        return recorder
+        return null
     }
 
     /**
