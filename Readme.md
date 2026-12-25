@@ -113,7 +113,36 @@ Protection turned on. Only testers you invite can see the app.
 
 **Updates:** push a change. The build numbers each run higher automatically, so
 download the new `app-release.aab` and upload it as a new internal-testing
-release. The 512×512 store icon is in `store/icon-512.png`.
+release, or set up the automatic upload below. The 512×512 store icon is in
+`store/icon-512.png`.
+
+### Automatic upload to Play
+
+Once this is set up, every push to `main` uploads the new bundle to internal
+testing by itself, and your phone gets the update from the Play Store. The
+first upload must be done by hand (already done for `net.rka.android`).
+
+1. **Google Cloud:** open
+   [console.cloud.google.com](https://console.cloud.google.com), create a
+   project (any name), then search for **Google Play Android Developer API**
+   and click **Enable**.
+2. **Service account:** IAM & Admin → **Service accounts** → **Create service
+   account**. Name it e.g. `convoscribe-upload`, skip the optional role steps,
+   then **Done**. Copy its email address (ends in `iam.gserviceaccount.com`).
+3. **Key:** open the service account → **Keys** → **Add key** → **Create new
+   key** → **JSON**. A `.json` file downloads. Treat it like a password.
+4. **Play Console:** **Users and permissions** → **Invite new users** → paste
+   the service account email → **App permissions** → add ConvoScribe → tick
+   **Release apps to testing tracks** (under Releases) → **Invite user** /
+   **Send invite**. It can take a few minutes to become active.
+5. **GitHub secret:** repo → Settings → Secrets and variables → Actions →
+   **New repository secret**, name `PLAY_SERVICE_ACCOUNT_JSON`, value = the
+   whole content of the `.json` file. Then delete the downloaded file (you can
+   create a new key any time).
+
+The upload step is skipped, with a note in the build log, while the secret is
+missing. If it fails with a permission error, wait a few minutes after step 4
+and re-run the build.
 
 The app ID on Play is `net.rka.android`. It can't be
 changed after the first upload.
