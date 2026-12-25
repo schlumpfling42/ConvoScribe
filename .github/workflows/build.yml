@@ -59,7 +59,7 @@ jobs:
       # (see "Automatic upload to Play" in the Readme).
       - name: Check for Play upload secret
         id: play
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |

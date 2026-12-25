@@ -144,7 +144,10 @@ class ProcessingService : Service() {
         lastStartId = startId
         // Every startForegroundService() must be answered with startForeground().
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(0L, "Preparing…"), foregroundType())
+            // Called directly, not via ServiceCompat: androidx.core 1.16's ServiceCompat drops the
+            // mediaProcessing type (API 35+), and Android then refuses a "type none" service.
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, buildNotification(0L, "Preparing…"), foregroundType())
+            else startForeground(NOTIFICATION_ID, buildNotification(0L, "Preparing…"))
         } catch (e: Exception) {
             Log.e(TAG, "Could not start processing in the foreground", e)
             if (pending.get() == 0 && !draining) stopSelfResult(startId)

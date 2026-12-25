@@ -61,8 +61,12 @@ android {
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
 
         // Modern phones are all 64-bit ARM; shipping only this keeps the APK
-        // around 40 MB instead of ~150 MB. Add "x86_64" to test on an emulator.
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // around 40 MB instead of ~150 MB. Build with -Pemulator to add x86_64 for
+        // testing on a PC emulator (the speech engine crashes under ARM translation).
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+            if (project.hasProperty("emulator")) abiFilters += listOf("x86_64")
+        }
     }
 
     // Upload key for Google Play, supplied through environment variables (in CI:
