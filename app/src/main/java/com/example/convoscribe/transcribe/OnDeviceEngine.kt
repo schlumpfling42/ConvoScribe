@@ -67,7 +67,7 @@ class OnDeviceEngine(private val context: Context, private val model: WhisperMod
             )
 
             try {
-                val agc = Agc(SAMPLE_RATE) // one per run; the stored file is never modified
+                val agc = Agc(SAMPLE_RATE, maxGain = MAX_GAIN) // one per run; the stored file is never modified
                 val lines = mutableListOf<String>()
                 val total = Pcm.sampleCount(pcmFile).coerceAtLeast(1)
                 var fed = 0L
@@ -121,10 +121,16 @@ class OnDeviceEngine(private val context: Context, private val model: WhisperMod
         private const val SAMPLE_RATE = 16_000
         private const val VAD_WINDOW = 512 // samples; required by Silero VAD at 16 kHz
 
-        private val NON_SPEECH = Regex("""^[\[(].*[\])]$""")
+        private val NON_SPEECH = Regex("""^[\[(*].*[\])*]$""")
+        /** A word said 4+ times in a row ("and and and and"): a Whisper loop on faint audio. */
+        private val WORD_LOOP = Regex("""\b(\w+)(?:[\s,]+\1\b){3,}""", RegexOption.IGNORE_CASE)
+        /** A phrase of 8+ characters repeated 3+ times in a row: the same kind of loop. */
+        private val PHRASE_LOOP = Regex("""(.{8,}?)(?:\s*\1){2,}""")
 
         private const val SEGMENT_TARGET_RMS = 0.1f // -20 dBFS
-        private const val SEGMENT_MAX_GAIN = 30f
+        private const val SEGMENT_MAX_GAIN = 1000f
+        /** Up to +60 dB: far-away voices matter more than boosted hiss, which nobody listens to. */
+        private const val MAX_GAIN = 1000f
 
         /**
          * Brings one speech segment to a steady loudness before Whisper hears it, so a
@@ -146,7 +152,8 @@ class OnDeviceEngine(private val context: Context, private val model: WhisperMod
         /** Drops Whisper's non-speech tags like "[BLANK_AUDIO]" or "(music)". */
         fun cleanup(text: String): String {
             val t = text.trim()
-            return if (NON_SPEECH.matches(t)) "" else t
+            if (NON_SPEECH.matches(t)) return ""
+            return t.replace(WORD_LOOP, "$1").replace(PHRASE_LOOP, "$1").trim()
         }
     }
 }

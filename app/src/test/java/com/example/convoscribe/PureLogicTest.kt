@@ -49,6 +49,10 @@ class PcmTest {
         assertEquals("", OnDeviceEngine.cleanup(" [BLANK_AUDIO] "))
         assertEquals("", OnDeviceEngine.cleanup("(music)"))
         assertEquals("Hello there.", OnDeviceEngine.cleanup(" Hello there. "))
+        assertEquals("", OnDeviceEngine.cleanup("*unintelligible*"))
+        assertEquals("and the plan", OnDeviceEngine.cleanup("and and and and and the plan"))
+        assertEquals("Great. Next time I will send it.", OnDeviceEngine.cleanup("Great. Next time I will send it. Great. Next time I will send it. Great. Next time I will send it."))
+        assertEquals("We had a very very good day.", OnDeviceEngine.cleanup("We had a very very good day."))
     }
 }
 

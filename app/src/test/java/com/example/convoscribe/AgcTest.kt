@@ -62,6 +62,6 @@ class AgcTest {
         val loud = OnDeviceEngine.normalizeSegment(sine(-3f, 1))
         assertTrue(loud.all { it in -0.99f..0.99f })
         val faint = OnDeviceEngine.normalizeSegment(sine(-90f, 1))
-        assertTrue(rmsDbfs(faint) <= -90f + 29.6f) // at most 30x
+        assertTrue(rmsDbfs(faint) <= -90f + 60.1f) // at most 1000x
     }
 }
