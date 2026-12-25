@@ -67,7 +67,7 @@ class OnDeviceEngine(private val context: Context, private val model: WhisperMod
             )
 
             try {
-                val agc = Agc(SAMPLE_RATE, maxGain = MAX_GAIN) // one per run; the stored file is never modified
+                val chain = SpeechChain(SAMPLE_RATE, maxGain = MAX_GAIN) // one per run; the stored file is never modified
                 val lines = mutableListOf<String>()
                 val total = Pcm.sampleCount(pcmFile).coerceAtLeast(1)
                 var fed = 0L
@@ -87,7 +87,7 @@ class OnDeviceEngine(private val context: Context, private val model: WhisperMod
                 onProgress("Transcribing… 0%")
                 Pcm.forEachWindow(pcmFile, VAD_WINDOW) { window ->
                     ensureActive()
-                    vad.acceptWaveform(agc.process(window))
+                    vad.acceptWaveform(chain.process(window))
                     fed += window.size
                     drain()
                     val pct = (fed * 100 / total).toInt().coerceAtMost(100)
@@ -152,7 +152,7 @@ class OnDeviceEngine(private val context: Context, private val model: WhisperMod
         /** Drops Whisper's non-speech tags like "[BLANK_AUDIO]" or "(music)". */
         fun cleanup(text: String): String {
             val t = text.trim()
-            if (NON_SPEECH.matches(t)) return ""
+            if (NON_SPEECH.matches(t) || t.none { it.isLetterOrDigit() }) return ""
             return t.replace(WORD_LOOP, "$1").replace(PHRASE_LOOP, "$1").trim()
         }
     }

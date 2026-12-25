@@ -14,6 +14,9 @@ import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -33,6 +36,8 @@ import com.example.convoscribe.data.fallbackTitle
 import com.example.convoscribe.pipeline.ProcessingService
 import com.example.convoscribe.settings.SettingsRepository
 import com.example.convoscribe.transcribe.Agc
+import com.example.convoscribe.transcribe.HighPass
+import com.example.convoscribe.transcribe.SpeechChain
 import com.example.convoscribe.transcribe.Pcm
 import com.example.convoscribe.transcribe.rmsDbfs
 import java.io.BufferedOutputStream
@@ -138,6 +143,7 @@ class RecordingService : Service() {
     /** True from an accepted START until the recording is fully finalized. */
     private val active = AtomicBoolean(false)
     @Volatile private var keepRecording = false
+    private val micEffects = mutableListOf<android.media.audiofx.AudioEffect>() // kept alive while recording
     @Volatile private var paused = false
     @Volatile private var wantSummary = false
     @Volatile private var conversationId = 0L
@@ -310,7 +316,21 @@ class RecordingService : Service() {
             recorder.release()
             return null
         }
+        disablePhoneProcessing(recorder.audioSessionId)
         return recorder
+    }
+
+    /**
+     * Some phones attach their own noise suppression and volume control to the mic.
+     * Those are tuned for someone talking straight into the phone and wipe out voices
+     * across the room, so switch them off; our own chain runs at transcription time.
+     */
+    private fun disablePhoneProcessing(sessionId: Int) {
+        fun off(name: String, block: () -> Unit) =
+            try { block() } catch (e: Exception) { Log.w(TAG, "Could not switch off $name", e) }
+        if (NoiseSuppressor.isAvailable()) off("noise suppression") { NoiseSuppressor.create(sessionId)?.let { it.enabled = false; micEffects += it } }
+        if (AutomaticGainControl.isAvailable()) off("auto gain") { AutomaticGainControl.create(sessionId)?.let { it.enabled = false; micEffects += it } }
+        if (AcousticEchoCanceler.isAvailable()) off("echo cancel") { AcousticEchoCanceler.create(sessionId)?.let { it.enabled = false; micEffects += it } }
     }
 
     /** Runs on the "recorder" thread: reads the mic, writes audio unless paused, feeds the level meter. */
@@ -324,6 +344,7 @@ class RecordingService : Service() {
             // Indicator only: a gentler gain cap than transcription uses, so plain room
             // hiss doesn't light up "Hearing voices".
             val agc = Agc(SAMPLE_RATE, maxGain = 16f)
+            val lowCut = HighPass(SAMPLE_RATE, SpeechChain.LOW_CUT_HZ) // rumble must not count as a voice
             val bars = ArrayDeque<Float>()
             var lastVoiceAt = Long.MIN_VALUE
             var chunks = 0
@@ -341,7 +362,7 @@ class RecordingService : Service() {
                     bars.addLast(levelToBar(rmsDbfs(chunk)))
                     while (bars.size > LEVEL_BARS) bars.removeFirst()
                     val nowMs = SystemClock.elapsedRealtime()
-                    if (isVoiceLike(rmsDbfs(agc.process(chunk)))) lastVoiceAt = nowMs
+                    if (isVoiceLike(rmsDbfs(agc.process(lowCut.process(chunk))))) lastVoiceAt = nowMs
                     _levels.value = LevelSnapshot(
                         bars.toList(),
                         lastVoiceAt != Long.MIN_VALUE && nowMs - lastVoiceAt <= VOICE_HOLD_MS,
@@ -354,6 +375,8 @@ class RecordingService : Service() {
             errorCause = e
         } finally {
             runCatching { recorder.stop() }
+            micEffects.forEach { runCatching { it.release() } }
+            micEffects.clear()
             recorder.release()
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
