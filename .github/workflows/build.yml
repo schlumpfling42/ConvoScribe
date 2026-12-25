@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # to publish the download release
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +46,7 @@ jobs:
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
           export CONVOSCRIBE_KEYSTORE="$RUNNER_TEMP/upload.jks"
-          ./gradlew bundleRelease --no-daemon
+          ./gradlew bundleRelease assembleRelease --no-daemon
           rm -f "$RUNNER_TEMP/upload.jks"
 
       - uses: actions/upload-artifact@v4
@@ -79,3 +81,22 @@ jobs:
           releaseFiles: app/build/outputs/bundle/release/app-release.aab
           track: internal
           status: completed
+
+      # Public download for people without a Google account: the signed APK as a GitHub
+      # release. The newest one is always at
+      # https://github.com/schlumpfling42/ConvoScribe/releases/latest/download/ConvoScribe.apk
+      - name: Publish signed APK as a download
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$APK" ]; then
+            echo "::notice::No signed APK (signing secrets missing), so no download was published."
+            exit 0
+          fi
+          cp "$APK" ConvoScribe.apk
+          gh release create "v0.1.${GITHUB_RUN_NUMBER}" ConvoScribe.apk \
+            --title "ConvoScribe 0.1.${GITHUB_RUN_NUMBER}" \
+            --notes "Install on Android: open this page on the phone, tap ConvoScribe.apk, then allow installs from your browser when asked. To update, download and install the newest one the same way." \
+            --latest
